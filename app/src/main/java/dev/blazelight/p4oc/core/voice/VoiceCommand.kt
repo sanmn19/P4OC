@@ -31,8 +31,12 @@ sealed interface VoiceCommand {
  * "open-code", "open code."), case and punctuation.
  */
 object VoiceCommandParser {
+    /**
+     * Continuous listening hears background chatter, so the wake word may sit anywhere in an
+     * utterance; whatever precedes it is ignored and whatever follows it is the request.
+     */
     private val WAKE_WORD = Regex(
-        """^\s*(?:hey\s+|ok\s+|okay\s+)?open[\s-]?code\b[\s,.:;!?-]*""",
+        """(?:hey\s+|ok\s+|okay\s+)?open[\s-]?code\b[\s,.:;!?-]*""",
         RegexOption.IGNORE_CASE,
     )
     private val MAIN_THREAD = Regex(
@@ -48,7 +52,8 @@ object VoiceCommandParser {
     fun parse(transcript: String): VoiceCommand {
         val trimmed = transcript.trim()
         if (trimmed.isEmpty()) return VoiceCommand.Ignored
-        val wake = WAKE_WORD.find(trimmed) ?: return VoiceCommand.Ignored
+        // The last mention wins: "… opencode opencode run the tests" is "run the tests".
+        val wake = WAKE_WORD.findAll(trimmed).lastOrNull() ?: return VoiceCommand.Ignored
         val rest = trimmed.substring(wake.range.last + 1).trim()
         if (rest.isEmpty()) return VoiceCommand.Ignored
         if (RESET.matches(rest)) return VoiceCommand.Reset

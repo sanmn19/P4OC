@@ -1,6 +1,7 @@
 package dev.blazelight.p4oc.core.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +34,31 @@ class VoiceCommandParserTest {
     fun `clear and reset drop the side chat`() {
         assertEquals(VoiceCommand.Reset, VoiceCommandParser.parse("opencode clear"))
         assertEquals(VoiceCommand.Reset, VoiceCommandParser.parse("opencode reset."))
+    }
+
+    @Test
+    fun `wake word in the middle of chatter still routes the rest`() {
+        assertEquals(
+            VoiceCommand.Side("what broke the build"),
+            VoiceCommandParser.parse("so anyway the weather is nice opencode what broke the build"),
+        )
+    }
+
+    @Test
+    fun `the last wake word wins`() {
+        assertEquals(
+            VoiceCommand.Side("run the tests"),
+            VoiceCommandParser.parse("opencode hello again opencode run the tests"),
+        )
+    }
+
+    @Test
+    fun `text before the wake word is dropped and the rest is the request`() {
+        val command = VoiceCommandParser.parse("hmm opencode check the logs and then we drove home")
+
+        assertTrue(command is VoiceCommand.Side)
+        assertTrue((command as VoiceCommand.Side).prompt.startsWith("check the logs"))
+        assertFalse(command.prompt.contains("hmm"))
     }
 
     @Test

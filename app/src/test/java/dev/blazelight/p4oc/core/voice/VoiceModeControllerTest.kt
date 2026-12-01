@@ -124,6 +124,23 @@ class VoiceModeControllerTest {
     }
 
     @Test
+    fun `wake word alone is followed by the next utterance`() = runTest {
+        val stt = FakeStt()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(this, stt, FakeTts(), actions)
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("and then opencode")
+        advanceUntilIdle()
+        stt.utterance!!.invoke("what is the build status")
+        advanceUntilIdle()
+
+        assertEquals(listOf("what is the build status"), actions.side)
+        controller.stop()
+    }
+
+    @Test
     fun `listening resumes after a reply`() = runTest {
         val stt = FakeStt()
         val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())

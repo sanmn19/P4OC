@@ -58,6 +58,9 @@ class VoiceModeController(
 
     private var levelJob: Job? = null
 
+    /** Wake word heard with nothing after it; the next utterance is the request. */
+    private var awaitingPrompt = false
+
     val isActive: Boolean get() = _state.value.active
 
     fun start() {
@@ -95,22 +98,32 @@ class VoiceModeController(
         stt.start(onText = { }, onUtterance = ::onUtterance)
     }
 
+    @Suppress("ReturnCount")
     private fun onUtterance(text: String) {
         if (_state.value.phase != Phase.Listening) return
-        val command = VoiceCommandParser.parse(text)
         _state.value = _state.value.copy(lastHeard = text)
+        // "… and then opencode" ends the utterance; the next one carries the request.
+        if (awaitingPrompt && !VoiceCommandParser.hasWakeWord(text)) {
+            awaitingPrompt = false
+            val prompt = text.trim()
+            if (prompt.isNotEmpty()) {
+                runCommand { actions.askSideChat(prompt) }
+                return
+            }
+        }
+        val command = VoiceCommandParser.parse(text)
+        if (command is VoiceCommand.Ignored) {
+            awaitingPrompt = VoiceCommandParser.hasWakeWord(text)
+            return
+        }
+        awaitingPrompt = false
         when (command) {
-            is VoiceCommand.Ignored -> Unit
             is VoiceCommand.Reset -> runCommand {
                 actions.resetSideChat()
                 "Side conversation cleared."
             }
-            is VoiceCommand.Side -> runCommand {
-                askAndReply(VoiceCommandParser.hasWakeWord(text)) { actions.askSideChat(command.prompt) }
-            }
-            is VoiceCommand.Main -> runCommand {
-                askAndReply(true) { actions.askMainChat(command.prompt) }
-            }
+            is VoiceCommand.Side -> runCommand { actions.askSideChat(command.prompt) }
+            is VoiceCommand.Main -> runCommand { actions.askMainChat(command.prompt) }
         }
     }
 
@@ -131,9 +144,6 @@ class VoiceModeController(
             if (_state.value.active) listen()
         }
     }
-
-    private suspend fun askAndReply(addressed: Boolean, send: suspend () -> String?): String? =
-        if (!addressed) null else send()
 
     private suspend fun awaitSpeechEnd() {
         var waited = 0L
