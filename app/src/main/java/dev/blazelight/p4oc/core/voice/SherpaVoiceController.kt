@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -49,7 +50,7 @@ class SherpaVoiceController(
     private var recognizer: SherpaStreamingRecognizer? = null
 
     @SuppressLint("MissingPermission")
-    override fun start(onText: (String) -> Unit) {
+    override fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit) {
         if (_state.value.phase == VoicePhase.Listening || _state.value.phase == VoicePhase.Preparing) return
         if (!modelStore.isReady()) {
             _state.value = VoiceInputState(VoicePhase.Error, "Download the Sherpa model in Settings → Voice first.")
@@ -67,7 +68,7 @@ class SherpaVoiceController(
                 }
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
-                runSession(engine, audio, onText)
+                runSession(engine, audio, onText, onUtterance)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -134,6 +135,7 @@ class SherpaVoiceController(
         engine: SherpaStreamingRecognizer,
         audio: AudioRecord,
         onText: (String) -> Unit,
+        onUtterance: (String) -> Unit,
     ) {
         committed = ""
         val chunk = ShortArray(CHUNK_SAMPLES)
@@ -142,6 +144,9 @@ class SherpaVoiceController(
             if (read < 0) break
             if (read == 0) continue
             val samples = FloatArray(read) { chunk[it] / 32768f }
+            var sum = 0f
+            for (sample in samples) sum += sample * sample
+            _state.update { it.copy(level = kotlin.math.sqrt(sum / read).coerceIn(0f, 1f)) }
             val partial = withLock {
                 engine.accept(samples)
                 engine.text()
@@ -152,9 +157,11 @@ class SherpaVoiceController(
                 onText((committed + " " + partial).trim())
             }
             if (withLock { engine.isEndpoint() }) {
-                committed = (committed + " " + partial).trim()
+                val utterance = (committed + " " + partial).trim()
+                committed = ""
                 withLock { engine.reset() }
-                onText(committed)
+                onText(utterance)
+                if (utterance.isNotBlank()) onUtterance(utterance)
             }
         }
     }

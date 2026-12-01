@@ -259,8 +259,29 @@ fun ChatScreen(
             whisperController
         }
     val voiceState by voiceController.state.collectAsStateWithLifecycle()
+    val ttsSpeaker = remember {
+        dev.blazelight.p4oc.core.voice.SystemTtsSpeaker(context.applicationContext)
+    }
+    val voiceModeScope = rememberCoroutineScope()
+    val voiceMode = remember(voiceModeScope) {
+        dev.blazelight.p4oc.core.voice.VoiceModeController(
+            scope = voiceModeScope,
+            stt = sherpaController,
+            tts = ttsSpeaker,
+            actions = object : dev.blazelight.p4oc.core.voice.VoiceModeController.Actions {
+                override suspend fun prepareSideChat() = viewModel.prepareVoiceSideChat()
+                override suspend fun askSideChat(prompt: String) = viewModel.askVoiceSideChat(prompt)
+                override suspend fun askMainChat(prompt: String) = viewModel.askVoiceMainChat(prompt)
+                override suspend fun resetSideChat() = viewModel.resetVoiceSideChat()
+            },
+        )
+    }
+    val voiceModeState by voiceMode.state.collectAsStateWithLifecycle()
+    var voiceModeNotice by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         onDispose {
+            voiceMode.stop()
+            ttsSpeaker.stop()
             whisperController.release()
             sherpaController.release()
         }
@@ -269,7 +290,7 @@ fun ChatScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            voiceController.start { viewModel.updateInput(it) }
+            voiceController.start(onText = { viewModel.updateInput(it) })
         }
     }
     val startVoice: () -> Unit = {
@@ -278,7 +299,7 @@ fun ChatScreen(
             android.Manifest.permission.RECORD_AUDIO,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) {
-            voiceController.start { viewModel.updateInput(it) }
+            voiceController.start(onText = { viewModel.updateInput(it) })
         } else {
             micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
         }
@@ -541,7 +562,14 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            ChatTopBar(
+            if (voiceModeState.active) {
+                VoiceModeHeader(
+                    state = voiceModeState,
+                    chatTitle = uiState.session?.title?.ifBlank { "Untitled session" } ?: "Chat",
+                    onStop = { voiceMode.stop() },
+                )
+            } else {
+                ChatTopBar(
                 // v2 sessions start without a title; match Home's fallback instead of rendering an empty header.
                 title = uiState.session?.title?.ifBlank { "Untitled session" } ?: "Chat",
                 connectionState = connectionState,
@@ -563,6 +591,14 @@ fun ChatScreen(
                 onMoveToBackground = onNavigateBack,
                 runningScriptCount = runningScripts.size,
                 onRunningScripts = { showRunningScripts = true },
+                onVoiceMode = {
+                    val ready = runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
+                    if (ready) {
+                        voiceMode.start()
+                    } else {
+                        voiceModeNotice = context.getString(R.string.voice_mode_needs_sherpa)
+                    }
+                },
                 branchName = branchName,
                 todoCount = if (viewModel.supportsSessionTodos) {
                     uiState.todos.count { it.status == "in_progress" || it.status == "pending" }
@@ -572,8 +608,9 @@ fun ChatScreen(
                 onTodos = {
                     viewModel.loadTodos()
                     showTodoTracker = true
-                }
-            )
+                },
+                )
+            }
         },
         bottomBar = {
             // Sub-agent sessions are read-only — hide input bar and model selector
@@ -1097,6 +1134,13 @@ fun ChatScreen(
         )
     }
 
+    LaunchedEffect(voiceModeNotice) {
+        voiceModeNotice?.let { notice ->
+            android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
+            voiceModeNotice = null
+        }
+    }
+
     if (showRunningScripts) {
         RunningScriptsDialog(
             scripts = runningScripts,
@@ -1179,6 +1223,7 @@ private fun ChatTopBar(
     onMoveToBackground: () -> Unit = {},
     runningScriptCount: Int = 0,
     onRunningScripts: () -> Unit = {},
+    onVoiceMode: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
     var showOverflow by remember { mutableStateOf(false) }
@@ -1276,6 +1321,13 @@ private fun ChatTopBar(
                             }
                         )
                     }
+                    TuiDropdownMenuItem(
+                        text = "🎙 ${stringResource(R.string.voice_mode)}",
+                        onClick = {
+                            showOverflow = false
+                            onVoiceMode()
+                        }
+                    )
                     TuiDropdownMenuItem(
                         text = "⌕ ${stringResource(R.string.chat_search_action)}",
                         onClick = {

@@ -1,0 +1,139 @@
+package dev.blazelight.p4oc.core.voice
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VoiceModeControllerTest {
+
+    private class FakeStt : VoiceController {
+        override val state = MutableStateFlow(VoiceInputState(VoicePhase.Listening))
+        var utterance: ((String) -> Unit)? = null
+        var listening = false
+
+        override fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit) {
+            listening = true
+            utterance = onUtterance
+        }
+
+        override fun stop(onText: (String) -> Unit) { listening = false }
+        override fun stopAndSend(onText: (String) -> Unit) { listening = false }
+        override fun cancel() { listening = false }
+        override fun release() { listening = false }
+    }
+
+    private class FakeTts : TtsSpeaker {
+        override val speaking = MutableStateFlow(false)
+        val spoken = mutableListOf<String>()
+        override fun speak(text: String) { spoken += text }
+        override fun stop() = Unit
+    }
+
+    private class RecordingActions : VoiceModeController.Actions {
+        val side = mutableListOf<String>()
+        val main = mutableListOf<String>()
+        var resets = 0
+
+        override suspend fun prepareSideChat() = true
+        override suspend fun askSideChat(prompt: String): String {
+            side += prompt
+            return "Side reply about $prompt. Second sentence."
+        }
+
+        override suspend fun askMainChat(prompt: String): String {
+            main += prompt
+            return "Main reply."
+        }
+
+        override suspend fun resetSideChat() {
+            resets++
+        }
+    }
+
+    @Test
+    fun `wake word routes to the side chat and speaks a summary`() = runTest {
+        val stt = FakeStt()
+        val tts = FakeTts()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(this, stt, tts, actions)
+
+        controller.start()
+        advanceUntilIdle()
+
+        stt.utterance!!.invoke("opencode what is the build status")
+        advanceUntilIdle()
+
+        assertEquals(listOf("what is the build status"), actions.side)
+        assertTrue(actions.main.isEmpty())
+        assertEquals(1, tts.spoken.size)
+        assertTrue(tts.spoken.single().startsWith("Side reply about"))
+        controller.stop()
+    }
+
+    @Test
+    fun `main thread prefix goes to the open chat`() = runTest {
+        val stt = FakeStt()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(this, stt, FakeTts(), actions)
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode main thread add a test")
+        advanceUntilIdle()
+
+        assertEquals(listOf("add a test"), actions.main)
+        assertTrue(actions.side.isEmpty())
+        controller.stop()
+    }
+
+    @Test
+    fun `clear resets the side chat`() = runTest {
+        val stt = FakeStt()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(this, stt, FakeTts(), actions)
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode clear")
+        advanceUntilIdle()
+
+        assertEquals(1, actions.resets)
+        assertTrue(actions.side.isEmpty())
+        controller.stop()
+    }
+
+    @Test
+    fun `speech without the wake word is not sent anywhere`() = runTest {
+        val stt = FakeStt()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(this, stt, FakeTts(), actions)
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("just thinking out loud")
+        advanceUntilIdle()
+
+        assertTrue(actions.side.isEmpty())
+        assertTrue(actions.main.isEmpty())
+        controller.stop()
+    }
+
+    @Test
+    fun `listening resumes after a reply`() = runTest {
+        val stt = FakeStt()
+        val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode status")
+        advanceUntilIdle()
+
+        assertTrue(stt.listening)
+        controller.stop()
+    }
+}

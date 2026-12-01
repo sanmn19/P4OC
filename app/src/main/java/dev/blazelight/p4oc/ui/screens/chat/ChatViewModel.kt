@@ -17,6 +17,7 @@ import dev.blazelight.p4oc.core.network.safeApiCall
 import dev.blazelight.p4oc.core.share.ShareInbox
 import dev.blazelight.p4oc.data.media.ChatMediaLoader
 import dev.blazelight.p4oc.data.media.WorkspaceChatMediaLoader
+import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.ExecuteCommandRequest
 import dev.blazelight.p4oc.data.remote.dto.InitSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.PartInputDto
@@ -148,6 +149,77 @@ class ChatViewModel constructor(
                         }
                     }
             }
+        }
+    }
+
+    // --- Voice mode (hands-free) ---
+
+    private var voiceSideSessionId: String? = null
+
+    /** Creates the side conversation used by voice mode; separate from the open chat by design. */
+    suspend fun prepareVoiceSideChat(): Boolean = runCatching {
+        if (voiceSideSessionId == null) {
+            voiceSideSessionId = workspaceClient.createSession(CreateSessionRequest()).id
+        }
+        voiceSideSessionId != null
+    }.getOrElse { error ->
+        AppLog.w(TAG, "Could not create the voice side chat: ${error.javaClass.simpleName}")
+        false
+    }
+
+    suspend fun resetVoiceSideChat() {
+        voiceSideSessionId = null
+        prepareVoiceSideChat()
+    }
+
+    /** Sends [prompt] to the side conversation and returns the assistant reply (not the open chat). */
+    suspend fun askVoiceSideChat(prompt: String): String? {
+        val sessionId = voiceSideSessionId ?: return null
+        return sendAndAwaitReply(sessionId, prompt)
+    }
+
+    /**
+     * Sends [prompt] to the open chat and returns the reply. Voice mode calls this only for the
+     * explicit "main thread" request, so the chat context only grows when the user asked for it.
+     */
+    @Suppress("ReturnCount")
+    suspend fun askVoiceMainChat(prompt: String): String? {
+        updateInput(prompt)
+        val before = messages.value.size
+        if (!sendMessage()) return null
+        awaitSessionIdle(sessionId)
+        repeat(VOICE_REPLY_POLL_ATTEMPTS) {
+            val reply = messages.value
+                .drop(before)
+                .asReversed()
+                .firstNotNullOfOrNull { messageWithParts ->
+                    (messageWithParts.message as? Message.Assistant)?.let { message ->
+                        messageWithParts.parts.filterIsInstance<Part.Text>()
+                            .joinToString(" ") { it.text }
+                            .takeIf(String::isNotBlank)
+                    }
+                }
+            if (reply != null) return reply
+            delay(VOICE_REPLY_POLL_MS)
+        }
+        return null
+    }
+
+    private suspend fun sendAndAwaitReply(sessionId: String, prompt: String): String? {
+        val request = SendMessageRequest(parts = listOf(PartInputDto(type = "text", text = prompt)))
+        workspaceClient.sendMessageAsync(sessionId, request)
+        awaitSessionIdle(sessionId)
+        return workspaceClient.latestAssistantText(sessionId)
+    }
+
+    private suspend fun awaitSessionIdle(sessionId: String) {
+        repeat(VOICE_IDLE_POLL_ATTEMPTS) {
+            val status = runCatching {
+                workspaceClient.getSessionStatuses(workspaceClient.workspace.directory)[sessionId]
+            }.getOrNull()
+            val busy = status?.type == "busy" || status?.type == "retry"
+            if (!busy && it > 0) return
+            delay(VOICE_IDLE_POLL_MS)
         }
     }
 
@@ -393,6 +465,10 @@ class ChatViewModel constructor(
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
+        private const val VOICE_IDLE_POLL_MS = 700L
+        private const val VOICE_IDLE_POLL_ATTEMPTS = 180
+        private const val VOICE_REPLY_POLL_MS = 400L
+        private const val VOICE_REPLY_POLL_ATTEMPTS = 25
         private val SHELL_TOOL_NAMES = setOf("bash", "execute", "shell")
         private const val KEY_ATTACHED_FILES = "chat_attached_files"
         private const val COMMAND_CATALOG_REFRESH_DEBOUNCE_MS = 150L
