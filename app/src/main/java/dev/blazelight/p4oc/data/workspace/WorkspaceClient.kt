@@ -577,6 +577,19 @@ class WorkspaceClient(
         throw kotlinx.serialization.SerializationException(INVALID_UTF8_RESPONSE_MESSAGE)
     }
 
+    /** Latest assistant text in a session, used by voice mode to speak a reply. */
+    suspend fun latestAssistantText(sessionId: String): String? =
+        api.getMessages(
+            sessionId = sessionId,
+            limit = VOICE_REPLY_MESSAGE_LIMIT,
+            before = null,
+            directory = directory,
+            workspace = null,
+        ).asReversed().firstNotNullOfOrNull { wrapper ->
+            if (wrapper.info.role != "assistant") return@firstNotNullOfOrNull null
+            wrapper.parts.firstOrNull { it.type == "text" }?.text?.takeIf(String::isNotBlank)
+        }
+
     suspend fun getFileStatus(): List<FileStatusDto> = api.getFileStatus(directory, workspace = null)
 
     suspend fun searchFiles(query: String): List<String> = api.searchFiles(
@@ -589,4 +602,8 @@ class WorkspaceClient(
     )
 
     suspend fun searchSymbols(query: String): List<SymbolDto> = api.searchSymbols(query, directory, workspace = null)
+
+    private companion object {
+        const val VOICE_REPLY_MESSAGE_LIMIT = 20
+    }
 }

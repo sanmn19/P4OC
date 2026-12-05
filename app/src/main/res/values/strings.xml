@@ -955,6 +955,12 @@
     <string name="voice_model_delete">Delete</string>
     <string name="voice_model_retry">Retry</string>
     <string name="chat_action_voice">Voice input</string>
+    <string name="voice_mode">Voice mode</string>
+    <string name="voice_mode_listening">Listening — say “opencode …”</string>
+    <string name="voice_mode_recording">Recording…</string>
+    <string name="voice_mode_thinking">Thinking…</string>
+    <string name="voice_mode_speaking">Speaking…</string>
+    <string name="voice_mode_needs_sherpa">Voice mode needs the Sherpa streaming model. Download it in Settings → Voice.</string>
     <string name="chat_voice_listening">Listening…</string>
     <string name="chat_voice_preparing">Loading model…</string>
     <string name="chat_voice_unavailable">Voice input is unavailable</string>

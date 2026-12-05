@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,7 +63,7 @@ class VoiceInputController(
     private var loadedModelId: String? = null
 
     @Suppress("TooGenericExceptionCaught")
-    override fun start(onText: (String) -> Unit) {
+    override fun start(onText: (String) -> Unit, onUtterance: (String, FloatArray) -> Unit) {
         if (_state.value.phase == VoicePhase.Listening || _state.value.phase == VoicePhase.Preparing) return
         val model = modelStore.selectedModel()
         if (!modelStore.isReady(model)) {
@@ -85,6 +86,7 @@ class VoiceInputController(
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
                 runSession(engine, audio, onText)
+                onUtterance(committed, synchronized(windowLock) { window.toSamples() })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -168,8 +170,16 @@ class VoiceInputController(
             val read = audio.read(chunk, 0, chunk.size)
             if (read < 0) break
             if (read == 0) continue
+            var sum = 0f
             synchronized(windowLock) {
-                for (i in 0 until read) window.add(chunk[i] / 32768f)
+                for (i in 0 until read) {
+                    val sample = chunk[i] / 32768f
+                    window.add(sample)
+                    sum += sample * sample
+                }
+            }
+            _state.update { current ->
+                current.copy(level = sqrt(sum / read).coerceIn(0f, 1f))
             }
             val now = System.currentTimeMillis()
             val size = synchronized(windowLock) { window.size }

@@ -228,6 +228,9 @@ class SettingsDataStore constructor(
         // Voice input keys
         private val KEY_VOICE_MODEL = stringPreferencesKey("voice_model_id")
         private val KEY_VOICE_ASSISTANT = stringPreferencesKey("voice_assistant_id")
+        private val KEY_VOICE_ISOLATION = booleanPreferencesKey("voice_isolation_enabled")
+        private val KEY_VOICE_THRESHOLD = floatPreferencesKey("voice_isolation_threshold")
+        private val KEY_VOICE_PROFILE = stringPreferencesKey("voice_profile_embedding")
         private val KEY_RECONNECT_TIMEOUT_SECONDS = intPreferencesKey("reconnect_timeout_seconds")
         private val KEY_KEEP_LIVE_IN_BACKGROUND = booleanPreferencesKey("keep_live_in_background")
 
@@ -305,6 +308,44 @@ class SettingsDataStore constructor(
 
     val voiceModelId: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_VOICE_MODEL] ?: dev.blazelight.p4oc.core.voice.WhisperModel.DEFAULT.id
+    }
+
+    /** Voice isolation: only the enrolled speaker's utterances reach voice mode. */
+    data class VoiceIsolationSettings(
+        val enabled: Boolean = false,
+        val threshold: Float = 0.55f,
+        val profile: List<Float> = emptyList(),
+    ) {
+        val isEnrolled: Boolean get() = profile.isNotEmpty()
+    }
+
+    val voiceIsolation: Flow<VoiceIsolationSettings> = context.dataStore.data.map { prefs ->
+        VoiceIsolationSettings(
+            enabled = prefs[KEY_VOICE_ISOLATION] ?: false,
+            threshold = prefs[KEY_VOICE_THRESHOLD] ?: 0.55f,
+            profile = prefs[KEY_VOICE_PROFILE]
+                ?.split(',')
+                ?.mapNotNull { it.toFloatOrNull() }
+                .orEmpty(),
+        )
+    }
+
+    suspend fun setVoiceIsolationEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KEY_VOICE_ISOLATION] = enabled }
+    }
+
+    suspend fun setVoiceIsolationThreshold(threshold: Float) {
+        context.dataStore.edit { prefs -> prefs[KEY_VOICE_THRESHOLD] = threshold }
+    }
+
+    suspend fun setVoiceProfile(profile: List<Float>) {
+        context.dataStore.edit { prefs ->
+            if (profile.isEmpty()) {
+                prefs.remove(KEY_VOICE_PROFILE)
+            } else {
+                prefs[KEY_VOICE_PROFILE] = profile.joinToString(",")
+            }
+        }
     }
 
     val voiceAssistantId: Flow<String> = context.dataStore.data.map { prefs ->

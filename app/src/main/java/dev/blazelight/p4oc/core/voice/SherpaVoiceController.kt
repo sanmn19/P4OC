@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +35,8 @@ class SherpaVoiceController(
         const val SAMPLE_RATE = 16_000
         const val CHUNK_SAMPLES = 1_600 // 100 ms
         const val EMIT_INTERVAL_MS = 250L
+        const val SILENCE_FINALISE_MS = 1_800L
+        const val SILENCE_RMS = 0.003f
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -49,7 +52,7 @@ class SherpaVoiceController(
     private var recognizer: SherpaStreamingRecognizer? = null
 
     @SuppressLint("MissingPermission")
-    override fun start(onText: (String) -> Unit) {
+    override fun start(onText: (String) -> Unit, onUtterance: (String, FloatArray) -> Unit) {
         if (_state.value.phase == VoicePhase.Listening || _state.value.phase == VoicePhase.Preparing) return
         if (!modelStore.isReady()) {
             _state.value = VoiceInputState(VoicePhase.Error, "Download the Sherpa model in Settings → Voice first.")
@@ -67,7 +70,7 @@ class SherpaVoiceController(
                 }
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
-                runSession(engine, audio, onText)
+                runSession(engine, audio, onText, onUtterance)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -130,31 +133,64 @@ class SherpaVoiceController(
     private var committed = ""
     private var lastEmitAt = 0L
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun CoroutineScope.runSession(
         engine: SherpaStreamingRecognizer,
         audio: AudioRecord,
         onText: (String) -> Unit,
+        onUtterance: (String, FloatArray) -> Unit,
     ) {
         committed = ""
+        val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
+        var lastVoiceAt = System.currentTimeMillis()
+        var lastTextChangeAt = lastVoiceAt
+        var lastPartial = ""
+
         val chunk = ShortArray(CHUNK_SAMPLES)
         while (isActive && !stopping) {
             val read = audio.read(chunk, 0, chunk.size)
             if (read < 0) break
             if (read == 0) continue
             val samples = FloatArray(read) { chunk[it] / 32768f }
+            utteranceAudio.addAll(samples.toList())
+            var sum = 0f
+            for (sample in samples) sum += sample * sample
+            val rms = kotlin.math.sqrt(sum / read)
+            if (rms > SILENCE_RMS) lastVoiceAt = System.currentTimeMillis()
+            _state.update { it.copy(level = rms.coerceIn(0f, 1f)) }
             val partial = withLock {
                 engine.accept(samples)
                 engine.text()
             }
             val now = System.currentTimeMillis()
+            if (partial.isNotBlank() && partial != lastPartial) {
+                lastPartial = partial
+                lastTextChangeAt = now
+            }
             if (partial.isNotBlank() && now - lastEmitAt >= EMIT_INTERVAL_MS) {
                 lastEmitAt = now
                 onText((committed + " " + partial).trim())
             }
-            if (withLock { engine.isEndpoint() }) {
-                committed = (committed + " " + partial).trim()
+            // Whisper-style finalisation: an endpoint OR a silence gap after speech closes the
+            // utterance, so a missed endpoint never swallows the request.
+            val endpoint = withLock { engine.isEndpoint() }
+            // A pause is only the end of the request when neither sound nor new words arrived for
+            // long enough: a natural mid-sentence pause used to cut "… send a message | asking what
+            // were the alternatives" down to "send a message".
+            val quiet = UtteranceSilence.isFinished(
+                hasText = partial.isNotBlank(),
+                lastVoiceAt = maxOf(lastVoiceAt, lastTextChangeAt),
+                now = now,
+                windowMs = SILENCE_FINALISE_MS,
+            )
+            if (endpoint || quiet) {
+                val utterance = (committed + " " + partial).trim()
+                committed = ""
                 withLock { engine.reset() }
-                onText(committed)
+                val audio = utteranceAudio.toFloatArray()
+                utteranceAudio.clear()
+                onText(utterance)
+                if (utterance.isNotBlank()) onUtterance(utterance, audio)
             }
         }
     }

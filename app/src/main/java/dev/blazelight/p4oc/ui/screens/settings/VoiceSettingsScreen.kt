@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,11 +26,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.blazelight.p4oc.R
+import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
+import dev.blazelight.p4oc.core.voice.SpeakerModelStore
 import dev.blazelight.p4oc.core.voice.VoiceAssistant
+import dev.blazelight.p4oc.core.voice.VoiceEnroller
 import dev.blazelight.p4oc.core.voice.WhisperModel
 import dev.blazelight.p4oc.core.voice.WhisperModelStore
 import dev.blazelight.p4oc.ui.components.TuiButton
+import dev.blazelight.p4oc.ui.components.TuiSwitch
 import dev.blazelight.p4oc.ui.components.TuiTextButton
 import dev.blazelight.p4oc.ui.components.TuiTopBar
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
@@ -48,6 +54,9 @@ fun VoiceSettingsScreen(
     val states by viewModel.modelStates.collectAsStateWithLifecycle()
     val assistant by viewModel.assistant.collectAsStateWithLifecycle()
     val sherpaState by viewModel.sherpaState.collectAsStateWithLifecycle()
+    val speakerState by viewModel.speakerState.collectAsStateWithLifecycle()
+    val enrollState by viewModel.enrollState.collectAsStateWithLifecycle()
+    val isolation by viewModel.isolation.collectAsStateWithLifecycle()
     val sampleResult by viewModel.sampleResult.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -98,6 +107,18 @@ fun VoiceSettingsScreen(
                     )
                 }
             }
+            SectionHeader(title = "Your voice")
+            VoiceIsolationSection(
+                state = speakerState,
+                enrollment = enrollState,
+                isolation = isolation,
+                onDownload = viewModel::downloadSpeakerModel,
+                onDeleteModel = viewModel::deleteSpeakerModel,
+                onEnroll = viewModel::enrollVoice,
+                onRemove = viewModel::removeVoiceProfile,
+                onEnabledChange = viewModel::setVoiceIsolationEnabled,
+                onThresholdChange = viewModel::setVoiceIsolationThreshold,
+            )
             Text(
                 text = stringResource(R.string.voice_models_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -306,4 +327,112 @@ private fun SherpaModelRow(
 private fun formatBytes(bytes: Long): String = when {
     bytes >= BYTES_PER_GB -> String.format(Locale.US, "%.1f GB", bytes / BYTES_PER_GB)
     else -> String.format(Locale.US, "%.0f MB", bytes / BYTES_PER_MB)
+}
+
+/**
+ * "Your voice": downloads the speaker-embedding model, records the profile once, and controls how
+ * strictly other speakers are rejected.
+ */
+@Suppress("FunctionNaming", "LongParameterList", "LongMethod", "MagicNumber")
+@Composable
+private fun VoiceIsolationSection(
+    state: SpeakerModelStore.State,
+    enrollment: VoiceEnroller.State,
+    isolation: SettingsDataStore.VoiceIsolationSettings,
+    onDownload: () -> Unit,
+    onDeleteModel: () -> Unit,
+    onEnroll: () -> Unit,
+    onRemove: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
+    onThresholdChange: (Float) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    Column(modifier = Modifier.padding(horizontal = Spacing.lg).fillMaxWidth()) {
+        Text(
+            text = "Only your voice reaches voice mode; other people talking in the car are ignored.",
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textMuted,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        when (state) {
+            is SpeakerModelStore.State.Ready -> {
+                if (!isolation.isEnrolled) {
+                    TuiButton(
+                        onClick = onEnroll,
+                        enabled = enrollment.phase != VoiceEnroller.Phase.Recording &&
+                            enrollment.phase != VoiceEnroller.Phase.Processing,
+                        modifier = Modifier.testTag("voice_enroll"),
+                    ) {
+                        Text(
+                            when (enrollment.phase) {
+                                VoiceEnroller.Phase.Recording ->
+                                    "Recording… ${(enrollment.seconds * 10).toInt() / 10f}s"
+                                VoiceEnroller.Phase.Processing -> "Building profile…"
+                                else -> "Record my voice (10s)"
+                            }
+                        )
+                    }
+                } else {
+                    Text("Enrolled", style = MaterialTheme.typography.bodyMedium, color = theme.success)
+                    Spacer(Modifier.height(Spacing.xs))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        TuiButton(onClick = onEnroll, modifier = Modifier.testTag("voice_re_enroll")) {
+                            Text("Record again")
+                        }
+                        TuiTextButton(onClick = onRemove, modifier = Modifier.testTag("voice_remove")) {
+                            Text("Remove")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Voice isolation", style = MaterialTheme.typography.bodyMedium, color = theme.text)
+                    TuiSwitch(
+                        checked = isolation.enabled,
+                        onCheckedChange = onEnabledChange,
+                        enabled = isolation.isEnrolled,
+                        modifier = Modifier.testTag("voice_isolation_switch"),
+                    )
+                }
+                if (isolation.isEnrolled) {
+                    Text(
+                        text = "Strictness ${(isolation.threshold * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textMuted,
+                    )
+                    Slider(
+                        value = isolation.threshold,
+                        onValueChange = onThresholdChange,
+                        valueRange = 0.35f..0.85f,
+                        modifier = Modifier.testTag("voice_isolation_threshold"),
+                    )
+                }
+                TuiTextButton(onClick = onDeleteModel) {
+                    Text(stringResource(R.string.voice_model_delete))
+                }
+            }
+            is SpeakerModelStore.State.Downloading -> Text(
+                text = "Downloading voice model… ${(state.bytes * 100 / state.total.coerceAtLeast(1))}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = theme.textMuted,
+            )
+            is SpeakerModelStore.State.Failed -> {
+                Text(state.message, style = MaterialTheme.typography.bodySmall, color = theme.error)
+                TuiButton(onClick = onDownload) { Text(stringResource(R.string.voice_model_retry)) }
+            }
+            SpeakerModelStore.State.NotDownloaded -> TuiButton(
+                onClick = onDownload,
+                modifier = Modifier.testTag("voice_model_download_speaker"),
+            ) { Text("Download voice model (27 MB)") }
+        }
+        enrollment.message?.let { message ->
+            Text(message, style = MaterialTheme.typography.bodySmall, color = theme.error)
+        }
+        Spacer(Modifier.height(Spacing.md))
+    }
+    HorizontalDivider(thickness = Sizing.dividerThickness, color = theme.borderSubtle)
 }
