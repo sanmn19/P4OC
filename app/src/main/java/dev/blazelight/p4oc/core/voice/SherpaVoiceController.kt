@@ -35,8 +35,7 @@ class SherpaVoiceController(
         const val SAMPLE_RATE = 16_000
         const val CHUNK_SAMPLES = 1_600 // 100 ms
         const val EMIT_INTERVAL_MS = 250L
-        const val SILENCE_FINALISE_MS = 1_800L
-        const val SILENCE_RMS = 0.003f
+        const val TEXT_STABLE_FINALISE_MS = 1_400L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -142,8 +141,7 @@ class SherpaVoiceController(
     ) {
         committed = ""
         val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
-        var lastVoiceAt = System.currentTimeMillis()
-        var lastTextChangeAt = lastVoiceAt
+        var lastTextChangeAt = System.currentTimeMillis()
         var lastPartial = ""
 
         val chunk = ShortArray(CHUNK_SAMPLES)
@@ -156,7 +154,6 @@ class SherpaVoiceController(
             var sum = 0f
             for (sample in samples) sum += sample * sample
             val rms = kotlin.math.sqrt(sum / read)
-            if (rms > SILENCE_RMS) lastVoiceAt = System.currentTimeMillis()
             _state.update { it.copy(level = rms.coerceIn(0f, 1f)) }
             val partial = withLock {
                 engine.accept(samples)
@@ -179,15 +176,15 @@ class SherpaVoiceController(
             // were the alternatives" down to "send a message".
             val quiet = UtteranceSilence.isFinished(
                 hasText = partial.isNotBlank(),
-                lastVoiceAt = maxOf(lastVoiceAt, lastTextChangeAt),
+                lastTextChangeAt = lastTextChangeAt,
                 now = now,
-                windowMs = SILENCE_FINALISE_MS,
+                windowMs = TEXT_STABLE_FINALISE_MS,
             )
             if (endpoint || quiet) {
                 val utterance = (committed + " " + partial).trim()
                 committed = ""
                 withLock { engine.reset() }
-                val audio = utteranceAudio.toFloatArray()
+                val audio = utteranceAudio.takeLast(SAMPLE_RATE * 15).toFloatArray()
                 utteranceAudio.clear()
                 onText(utterance)
                 if (utterance.isNotBlank()) onUtterance(utterance, audio)

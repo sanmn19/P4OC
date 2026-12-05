@@ -68,11 +68,24 @@ object SpeakerGate {
         return if (denominator == 0f) 0f else dot / denominator
     }
 
-    /** True when [candidate] sounds like the enrolled [profile]. */
+    /**
+     * True when [candidate] sounds like the enrolled [profile].
+     *
+     * [tolerance] widens the accept band below [threshold]: only a clearly different voice is
+     * rejected, because a false rejection makes voice mode unusable while a false accept merely lets
+     * another person's request through once.
+     */
     @Suppress("ReturnCount")
-    fun isSameSpeaker(profile: FloatArray?, candidate: FloatArray?, threshold: Float): Boolean {
+    fun isSameSpeaker(
+        profile: FloatArray?,
+        candidate: FloatArray?,
+        threshold: Float,
+        tolerance: Float = DEFAULT_TOLERANCE,
+    ): Boolean {
         if (profile == null || profile.isEmpty()) return true
         if (candidate == null || candidate.isEmpty()) return false
-        return similarity(profile, candidate) >= threshold
+        return similarity(profile, candidate) >= (threshold - tolerance)
     }
+
+    const val DEFAULT_TOLERANCE = 0.15f
 }
