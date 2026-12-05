@@ -318,6 +318,8 @@ fun ChatScreen(
         onDispose {
             voiceMode.stop()
             ttsSpeaker.stop()
+            // Voice mode's fork is disposable; drop it instead of leaving it in the session tree.
+            viewModel.releaseVoiceSideChatAsync()
             whisperController.release()
             sherpaController.release()
         }
@@ -602,7 +604,10 @@ fun ChatScreen(
                 VoiceModeHeader(
                     state = voiceModeState,
                     chatTitle = uiState.session?.title?.ifBlank { "Untitled session" } ?: "Chat",
-                    onStop = { voiceMode.stop() },
+                    onStop = {
+                        voiceMode.stop()
+                        viewModel.releaseVoiceSideChatAsync()
+                    },
                 )
             } else {
                 ChatTopBar(

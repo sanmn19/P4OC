@@ -17,8 +17,8 @@ import dev.blazelight.p4oc.core.network.safeApiCall
 import dev.blazelight.p4oc.core.share.ShareInbox
 import dev.blazelight.p4oc.data.media.ChatMediaLoader
 import dev.blazelight.p4oc.data.media.WorkspaceChatMediaLoader
-import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.ExecuteCommandRequest
+import dev.blazelight.p4oc.data.remote.dto.ForkSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.InitSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.PartInputDto
 import dev.blazelight.p4oc.data.remote.dto.PermissionResponseRequest
@@ -156,20 +156,57 @@ class ChatViewModel constructor(
 
     private var voiceSideSessionId: String? = null
 
-    /** Creates the side conversation used by voice mode; separate from the open chat by design. */
+    /**
+     * Creates the voice-mode side conversation as a **fork of this chat**, so it lives under this
+     * conversation in the session tree instead of appearing as another top-level chat. The fork is
+     * cut at the last completed assistant message, which keeps it free of half-streamed content.
+     */
     suspend fun prepareVoiceSideChat(): Boolean = runCatching {
-        if (voiceSideSessionId == null) {
-            voiceSideSessionId = workspaceClient.createSession(CreateSessionRequest()).id
-        }
-        voiceSideSessionId != null
+        if (voiceSideSessionId != null) return@runCatching true
+        val forkPoint = messages.value
+            .asReversed()
+            .firstNotNullOfOrNull { messageWithParts ->
+                (messageWithParts.message as? Message.Assistant)
+                    ?.takeIf { it.completedAt != null }
+                    ?.id
+            }
+        val fork = workspaceClient.forkSession(sessionId, ForkSessionRequest(messageID = forkPoint))
+        voiceSideSessionId = fork.id
+        dev.blazelight.p4oc.core.voice.VoiceForkRegistry.mark(
+            workspaceClient.workspace.server.endpointKey,
+            fork.id,
+        )
+        AppLog.d(TAG, "Voice side chat forked from ${sessionId.takeLast(VOICE_LOG_ID_SUFFIX)}")
+        true
     }.getOrElse { error ->
-        AppLog.w(TAG, "Could not create the voice side chat: ${error.javaClass.simpleName}")
+        AppLog.w(TAG, "Could not fork the voice side chat: ${error.javaClass.simpleName}")
         false
     }
 
     suspend fun resetVoiceSideChat() {
-        voiceSideSessionId = null
+        deleteVoiceSideChat()
         prepareVoiceSideChat()
+    }
+
+    /** Drops the fork so voice mode does not leave conversations behind. */
+    suspend fun releaseVoiceSideChat() {
+        deleteVoiceSideChat()
+    }
+
+    /** Same as [releaseVoiceSideChat] but bound to the ViewModel, so it survives screen disposal. */
+    fun releaseVoiceSideChatAsync() {
+        viewModelScope.launch { deleteVoiceSideChat() }
+    }
+
+    private suspend fun deleteVoiceSideChat() {
+        val id = voiceSideSessionId ?: return
+        voiceSideSessionId = null
+        dev.blazelight.p4oc.core.voice.VoiceForkRegistry.unmark(
+            workspaceClient.workspace.server.endpointKey,
+            id,
+        )
+        runCatching { workspaceClient.deleteSession(id) }
+            .onFailure { AppLog.w(TAG, "Could not delete the voice side chat: ${it.javaClass.simpleName}") }
     }
 
     /** Sends [prompt] to the side conversation and returns the assistant reply (not the open chat). */
@@ -465,6 +502,7 @@ class ChatViewModel constructor(
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
+        private const val VOICE_LOG_ID_SUFFIX = 6
         private const val VOICE_IDLE_POLL_MS = 700L
         private const val VOICE_IDLE_POLL_ATTEMPTS = 180
         private const val VOICE_REPLY_POLL_MS = 400L
