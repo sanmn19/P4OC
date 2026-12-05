@@ -91,6 +91,36 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun `main thread accepts the hyphenated spelling`() {
+        assertEquals(
+            VoiceCommand.Main("check the tests"),
+            VoiceCommandParser.parse("opencode main-thread check the tests"),
+        )
+    }
+
+    @Test
+    fun `prompt keeps its original casing`() {
+        val command = VoiceCommandParser.parse("opencode Explain The Build Failure")
+
+        assertTrue(command is VoiceCommand.Side)
+        assertEquals("Explain The Build Failure", (command as VoiceCommand.Side).prompt)
+    }
+
+    @Test
+    fun `clear with extra words is treated as a normal question`() {
+        val command = VoiceCommandParser.parse("opencode clear please")
+
+        assertTrue(command is VoiceCommand.Side)
+        assertEquals("clear please", (command as VoiceCommand.Side).prompt)
+    }
+
+    @Test
+    fun `wake word at the very end is still detected`() {
+        assertTrue(VoiceCommandParser.hasWakeWord("so anyway, opencode"))
+        assertEquals(VoiceCommand.Ignored, VoiceCommandParser.parse("so anyway, opencode"))
+    }
+
+    @Test
     fun `wake word detection is separate from parsing`() {
         assertTrue(VoiceCommandParser.hasWakeWord("opencode"))
         assertTrue(VoiceCommandParser.hasWakeWord("Hey open-code, run tests"))

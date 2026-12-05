@@ -48,6 +48,34 @@ class SpeechSummaryTest {
     }
 
     @Test
+    fun `lists and headings lose their markup`() {
+        val reply = """
+            ### Plan
+            - first step
+            - second step
+            1. numbered one
+        """.trimIndent()
+
+        val spoken = SpeechSummary.summarize(reply)
+
+        assertFalse(spoken.contains("#"))
+        assertFalse(spoken.contains("- "))
+        assertTrue(spoken.startsWith("Plan"))
+        assertTrue(spoken.contains("first step"))
+    }
+
+    @Test
+    fun `code fences are announced instead of read out`() {
+        val fence = "```"
+        val reply = "Here is the fix.\n\n" + fence + "kotlin\nval x = 1\n" + fence
+
+        val spoken = SpeechSummary.summarize(reply)
+
+        assertTrue(spoken.contains("code omitted"))
+        assertFalse(spoken.contains("val x"))
+    }
+
+    @Test
     fun `blank input yields nothing to say`() {
         assertEquals("", SpeechSummary.summarize(null))
         assertEquals("", SpeechSummary.summarize("   "))

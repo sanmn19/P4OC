@@ -155,6 +155,80 @@ class VoiceModeControllerTest {
     }
 
     @Test
+    fun `a different speaker is dropped before dispatch`() = runTest {
+        val stt = FakeStt()
+        val tts = FakeTts()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(
+            this,
+            stt,
+            tts,
+            actions,
+            speakerGate = VoiceModeController.SpeakerGateCheck { false },
+        )
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode what is the build status", FloatArray(16_000))
+        advanceUntilIdle()
+
+        assertTrue(actions.side.isEmpty())
+        assertTrue(tts.spoken.isEmpty())
+        assertEquals("ignored another speaker", controller.state.value.lastHeard)
+        controller.stop()
+    }
+
+    @Test
+    fun `the enrolled speaker is dispatched`() = runTest {
+        val stt = FakeStt()
+        val actions = RecordingActions()
+        val controller = VoiceModeController(
+            this,
+            stt,
+            FakeTts(),
+            actions,
+            speakerGate = VoiceModeController.SpeakerGateCheck { true },
+        )
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode what is the build status", FloatArray(16_000))
+        advanceUntilIdle()
+
+        assertEquals(listOf("what is the build status"), actions.side)
+        controller.stop()
+    }
+
+    @Test
+    fun `reset speaks a confirmation`() = runTest {
+        val stt = FakeStt()
+        val tts = FakeTts()
+        val controller = VoiceModeController(this, stt, tts, RecordingActions())
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode clear", FloatArray(16_000))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Side conversation cleared."), tts.spoken)
+        controller.stop()
+    }
+
+    @Test
+    fun `stop turns voice mode off`() = runTest {
+        val stt = FakeStt()
+        val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())
+
+        controller.start()
+        advanceUntilIdle()
+        controller.stop()
+
+        assertTrue(!controller.state.value.active)
+        assertEquals(VoiceModeController.Phase.Off, controller.state.value.phase)
+        assertTrue(!stt.listening)
+    }
+
+    @Test
     fun `listening resumes after a reply`() = runTest {
         val stt = FakeStt()
         val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())

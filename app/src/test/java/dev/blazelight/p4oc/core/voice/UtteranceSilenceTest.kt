@@ -30,6 +30,26 @@ class UtteranceSilenceTest {
     }
 
     @Test
+    fun `the boundary is inclusive`() {
+        assertTrue(
+            UtteranceSilence.isFinished(
+                hasText = true,
+                lastTextChangeAt = 1_000,
+                now = 2_400,
+                windowMs = 1_400,
+            ),
+        )
+        assertFalse(
+            UtteranceSilence.isFinished(
+                hasText = true,
+                lastTextChangeAt = 1_000,
+                now = 2_399,
+                windowMs = 1_400,
+            ),
+        )
+    }
+
+    @Test
     fun `no words means nothing to finish`() {
         assertFalse(
             UtteranceSilence.isFinished(
