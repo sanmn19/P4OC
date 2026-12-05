@@ -111,6 +111,9 @@ class VoiceModeController(
         if (phase != Phase.Listening && phase != Phase.Capturing) return
         // Voice isolation: other people in the car are dropped before the wake word is considered.
         if (speakerGate?.isEnrolledSpeaker(samples) == false) {
+            dev.blazelight.p4oc.core.notification.NotificationDiagnostics.record(
+                "voice mode ignored a different speaker"
+            )
             _state.value = _state.value.copy(lastHeard = "ignored another speaker")
             return
         }

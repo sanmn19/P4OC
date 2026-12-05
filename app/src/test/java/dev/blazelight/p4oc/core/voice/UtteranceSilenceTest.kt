@@ -6,23 +6,38 @@ import org.junit.Test
 
 class UtteranceSilenceTest {
     @Test
-    fun `short pause does not end the utterance`() {
+    fun `text that is still growing does not finish`() {
         assertFalse(
-            UtteranceSilence.isFinished(hasText = true, lastVoiceAt = 1_000, now = 1_700, windowMs = 1_800),
+            UtteranceSilence.isFinished(
+                hasText = true,
+                lastTextChangeAt = 1_000,
+                now = 1_700,
+                windowMs = 1_400,
+            ),
         )
     }
 
     @Test
-    fun `long pause ends the utterance`() {
+    fun `stable text finishes the request`() {
         assertTrue(
-            UtteranceSilence.isFinished(hasText = true, lastVoiceAt = 1_000, now = 2_800, windowMs = 1_800),
+            UtteranceSilence.isFinished(
+                hasText = true,
+                lastTextChangeAt = 1_000,
+                now = 2_400,
+                windowMs = 1_400,
+            ),
         )
     }
 
     @Test
     fun `no words means nothing to finish`() {
         assertFalse(
-            UtteranceSilence.isFinished(hasText = false, lastVoiceAt = 0, now = 10_000, windowMs = 1_800),
+            UtteranceSilence.isFinished(
+                hasText = false,
+                lastTextChangeAt = 0,
+                now = 10_000,
+                windowMs = 1_400,
+            ),
         )
     }
 }

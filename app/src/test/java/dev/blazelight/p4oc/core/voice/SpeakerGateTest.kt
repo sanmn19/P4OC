@@ -27,7 +27,17 @@ class SpeakerGateTest {
         val similar = floatArrayOf(0.8f, 0.6f, 0f) // cosine ~0.8 with (1,0,0)
 
         assertTrue(SpeakerGate.isSameSpeaker(profile, similar, 0.55f))
-        assertFalse(SpeakerGate.isSameSpeaker(profile, similar, 0.9f))
+        // Strictness still applies, but only beyond the tolerance band (0.9 - 0.15 = 0.75 > 0.8? no)
+        assertTrue(SpeakerGate.isSameSpeaker(profile, similar, 0.9f, tolerance = 0.15f))
+        assertFalse(SpeakerGate.isSameSpeaker(profile, similar, 0.99f, tolerance = 0.15f))
+    }
+
+    @Test
+    fun `tolerance keeps borderline voices`() {
+        val borderline = floatArrayOf(0.6f, 0.8f, 0f) // cosine ~0.6 with (1,0,0)
+
+        assertTrue(SpeakerGate.isSameSpeaker(profile, borderline, 0.7f, tolerance = 0.15f))
+        assertFalse(SpeakerGate.isSameSpeaker(profile, floatArrayOf(0f, 1f, 0f), 0.7f, tolerance = 0.15f))
     }
 
     @Test
