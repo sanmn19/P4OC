@@ -35,8 +35,8 @@ class SherpaVoiceController(
         const val SAMPLE_RATE = 16_000
         const val CHUNK_SAMPLES = 1_600 // 100 ms
         const val EMIT_INTERVAL_MS = 250L
-        const val SILENCE_FINALISE_MS = 700L
-        const val SILENCE_RMS = 0.006f
+        const val SILENCE_FINALISE_MS = 1_800L
+        const val SILENCE_RMS = 0.003f
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -143,6 +143,9 @@ class SherpaVoiceController(
         committed = ""
         val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
         var lastVoiceAt = System.currentTimeMillis()
+        var lastTextChangeAt = lastVoiceAt
+        var lastPartial = ""
+
         val chunk = ShortArray(CHUNK_SAMPLES)
         while (isActive && !stopping) {
             val read = audio.read(chunk, 0, chunk.size)
@@ -160,6 +163,10 @@ class SherpaVoiceController(
                 engine.text()
             }
             val now = System.currentTimeMillis()
+            if (partial.isNotBlank() && partial != lastPartial) {
+                lastPartial = partial
+                lastTextChangeAt = now
+            }
             if (partial.isNotBlank() && now - lastEmitAt >= EMIT_INTERVAL_MS) {
                 lastEmitAt = now
                 onText((committed + " " + partial).trim())
@@ -167,8 +174,15 @@ class SherpaVoiceController(
             // Whisper-style finalisation: an endpoint OR a silence gap after speech closes the
             // utterance, so a missed endpoint never swallows the request.
             val endpoint = withLock { engine.isEndpoint() }
-            val quiet = partial.isNotBlank() &&
-                System.currentTimeMillis() - lastVoiceAt > SILENCE_FINALISE_MS
+            // A pause is only the end of the request when neither sound nor new words arrived for
+            // long enough: a natural mid-sentence pause used to cut "… send a message | asking what
+            // were the alternatives" down to "send a message".
+            val quiet = UtteranceSilence.isFinished(
+                hasText = partial.isNotBlank(),
+                lastVoiceAt = maxOf(lastVoiceAt, lastTextChangeAt),
+                now = now,
+                windowMs = SILENCE_FINALISE_MS,
+            )
             if (endpoint || quiet) {
                 val utterance = (committed + " " + partial).trim()
                 committed = ""
