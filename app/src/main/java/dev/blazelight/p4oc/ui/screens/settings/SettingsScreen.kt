@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.blazelight.p4oc.BuildConfig
@@ -333,8 +334,51 @@ fun SettingsScreen(
                 }
             }
         ) {
-            StatusLegend()
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                VoiceCommandsReference()
+                StatusLegend()
+            }
         }
+    }
+}
+
+/** What can be said in voice mode: the wake word, both destinations and the reset phrase. */
+@Composable
+@Suppress("FunctionNaming")
+private fun VoiceCommandsReference() {
+    val theme = LocalOpenCodeTheme.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            text = stringResource(R.string.voice_commands_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = theme.text,
+        )
+        Text(
+            text = stringResource(R.string.voice_commands_intro),
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textMuted,
+        )
+        listOf(
+            R.string.voice_commands_side,
+            R.string.voice_commands_main,
+            R.string.voice_commands_reset,
+        ).forEach { line ->
+            Text(
+                text = "• " + stringResource(line),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = theme.text,
+            )
+        }
+        Text(
+            text = stringResource(R.string.voice_commands_wake_word),
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textMuted,
+        )
+        Text(
+            text = stringResource(R.string.voice_commands_isolation),
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textMuted,
+        )
     }
 }
 

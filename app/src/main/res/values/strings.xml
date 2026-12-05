@@ -956,6 +956,13 @@
     <string name="voice_model_retry">Retry</string>
     <string name="chat_action_voice">Voice input</string>
     <string name="voice_mode">Voice mode</string>
+    <string name="voice_commands_title">Voice commands</string>
+    <string name="voice_commands_intro">In voice mode the mic stays open. Say the wake word anywhere in a sentence; anything before it is ignored.</string>
+    <string name="voice_commands_side">opencode &lt;question&gt; — asks in a side conversation that does not touch this chat</string>
+    <string name="voice_commands_main">opencode main thread &lt;question&gt; — records the question and answer in this chat</string>
+    <string name="voice_commands_reset">opencode clear or opencode reset — starts a fresh side conversation</string>
+    <string name="voice_commands_wake_word">Wake word is matched loosely: opencode, open code, open-code. A bare "opencode" followed by a pause treats your next sentence as the question.</string>
+    <string name="voice_commands_isolation">With voice isolation on, utterances from other voices are ignored; the red banner shows "Recording…" from the wake word until the request is sent.</string>
     <string name="voice_mode_listening">Listening — say “opencode …”</string>
     <string name="voice_mode_recording">Recording…</string>
     <string name="voice_mode_thinking">Thinking…</string>
