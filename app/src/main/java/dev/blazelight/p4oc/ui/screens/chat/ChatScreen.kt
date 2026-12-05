@@ -262,6 +262,39 @@ fun ChatScreen(
     val ttsSpeaker = remember {
         dev.blazelight.p4oc.core.voice.SystemTtsSpeaker(context.applicationContext)
     }
+    val settingsDataStore: dev.blazelight.p4oc.core.datastore.SettingsDataStore = koinInject()
+    val speakerModelStore: dev.blazelight.p4oc.core.voice.SpeakerModelStore = koinInject()
+    val isolation by settingsDataStore.voiceIsolation.collectAsStateWithLifecycle(
+        initialValue = dev.blazelight.p4oc.core.datastore.SettingsDataStore.VoiceIsolationSettings(),
+    )
+    val speakerEmbedder = remember(isolation.isEnrolled) {
+        if (isolation.isEnrolled && speakerModelStore.isReady()) {
+            runCatching {
+                dev.blazelight.p4oc.core.voice.SpeakerEmbedder(speakerModelStore.modelFile())
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
+    DisposableEffect(speakerEmbedder) {
+        onDispose { speakerEmbedder?.close() }
+    }
+    // Other people in the car are filtered per utterance, before the wake word is considered.
+    val speakerGateCheck by rememberUpdatedState(
+        dev.blazelight.p4oc.core.voice.VoiceModeController.SpeakerGateCheck { samples ->
+            if (!isolation.enabled || !isolation.isEnrolled || speakerEmbedder == null) {
+                true
+            } else {
+                val candidate = speakerEmbedder.embed(samples)
+                // If an embedding cannot be computed, keep the utterance rather than swallow it.
+                candidate == null || dev.blazelight.p4oc.core.voice.SpeakerGate.isSameSpeaker(
+                    isolation.profile.toFloatArray(),
+                    candidate,
+                    isolation.threshold,
+                )
+            }
+        },
+    )
     val voiceModeScope = rememberCoroutineScope()
     val voiceMode = remember(voiceModeScope) {
         dev.blazelight.p4oc.core.voice.VoiceModeController(
@@ -273,6 +306,9 @@ fun ChatScreen(
                 override suspend fun askSideChat(prompt: String) = viewModel.askVoiceSideChat(prompt)
                 override suspend fun askMainChat(prompt: String) = viewModel.askVoiceMainChat(prompt)
                 override suspend fun resetSideChat() = viewModel.resetVoiceSideChat()
+            },
+            speakerGate = dev.blazelight.p4oc.core.voice.VoiceModeController.SpeakerGateCheck { samples ->
+                speakerGateCheck.isEnrolledSpeaker(samples)
             },
         )
     }

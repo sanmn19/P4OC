@@ -13,10 +13,10 @@ class VoiceModeControllerTest {
 
     private class FakeStt : VoiceController {
         override val state = MutableStateFlow(VoiceInputState(VoicePhase.Listening))
-        var utterance: ((String) -> Unit)? = null
+        var utterance: ((String, FloatArray) -> Unit)? = null
         var listening = false
 
-        override fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit) {
+        override fun start(onText: (String) -> Unit, onUtterance: (String, FloatArray) -> Unit) {
             listening = true
             utterance = onUtterance
         }
@@ -65,7 +65,7 @@ class VoiceModeControllerTest {
         controller.start()
         advanceUntilIdle()
 
-        stt.utterance!!.invoke("opencode what is the build status")
+        stt.utterance!!.invoke("opencode what is the build status", FloatArray(16000))
         advanceUntilIdle()
 
         assertEquals(listOf("what is the build status"), actions.side)
@@ -83,7 +83,7 @@ class VoiceModeControllerTest {
 
         controller.start()
         advanceUntilIdle()
-        stt.utterance!!.invoke("opencode main thread add a test")
+        stt.utterance!!.invoke("opencode main thread add a test", FloatArray(16000))
         advanceUntilIdle()
 
         assertEquals(listOf("add a test"), actions.main)
@@ -99,7 +99,7 @@ class VoiceModeControllerTest {
 
         controller.start()
         advanceUntilIdle()
-        stt.utterance!!.invoke("opencode clear")
+        stt.utterance!!.invoke("opencode clear", FloatArray(16000))
         advanceUntilIdle()
 
         assertEquals(1, actions.resets)
@@ -115,7 +115,7 @@ class VoiceModeControllerTest {
 
         controller.start()
         advanceUntilIdle()
-        stt.utterance!!.invoke("just thinking out loud")
+        stt.utterance!!.invoke("just thinking out loud", FloatArray(16000))
         advanceUntilIdle()
 
         assertTrue(actions.side.isEmpty())
@@ -131,9 +131,9 @@ class VoiceModeControllerTest {
 
         controller.start()
         advanceUntilIdle()
-        stt.utterance!!.invoke("and then opencode")
+        stt.utterance!!.invoke("and then opencode", FloatArray(16000))
         advanceUntilIdle()
-        stt.utterance!!.invoke("what is the build status")
+        stt.utterance!!.invoke("what is the build status", FloatArray(16000))
         advanceUntilIdle()
 
         assertEquals(listOf("what is the build status"), actions.side)
@@ -147,7 +147,7 @@ class VoiceModeControllerTest {
 
         controller.start()
         advanceUntilIdle()
-        stt.utterance!!.invoke("opencode status")
+        stt.utterance!!.invoke("opencode status", FloatArray(16000))
         advanceUntilIdle()
 
         assertTrue(stt.listening)

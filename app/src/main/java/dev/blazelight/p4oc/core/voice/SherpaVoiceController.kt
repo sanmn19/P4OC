@@ -50,7 +50,7 @@ class SherpaVoiceController(
     private var recognizer: SherpaStreamingRecognizer? = null
 
     @SuppressLint("MissingPermission")
-    override fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit) {
+    override fun start(onText: (String) -> Unit, onUtterance: (String, FloatArray) -> Unit) {
         if (_state.value.phase == VoicePhase.Listening || _state.value.phase == VoicePhase.Preparing) return
         if (!modelStore.isReady()) {
             _state.value = VoiceInputState(VoicePhase.Error, "Download the Sherpa model in Settings → Voice first.")
@@ -135,15 +135,17 @@ class SherpaVoiceController(
         engine: SherpaStreamingRecognizer,
         audio: AudioRecord,
         onText: (String) -> Unit,
-        onUtterance: (String) -> Unit,
+        onUtterance: (String, FloatArray) -> Unit,
     ) {
         committed = ""
+        val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
         val chunk = ShortArray(CHUNK_SAMPLES)
         while (isActive && !stopping) {
             val read = audio.read(chunk, 0, chunk.size)
             if (read < 0) break
             if (read == 0) continue
             val samples = FloatArray(read) { chunk[it] / 32768f }
+            utteranceAudio.addAll(samples.toList())
             var sum = 0f
             for (sample in samples) sum += sample * sample
             _state.update { it.copy(level = kotlin.math.sqrt(sum / read).coerceIn(0f, 1f)) }
@@ -160,8 +162,10 @@ class SherpaVoiceController(
                 val utterance = (committed + " " + partial).trim()
                 committed = ""
                 withLock { engine.reset() }
+                val audio = utteranceAudio.toFloatArray()
+                utteranceAudio.clear()
                 onText(utterance)
-                if (utterance.isNotBlank()) onUtterance(utterance)
+                if (utterance.isNotBlank()) onUtterance(utterance, audio)
             }
         }
     }

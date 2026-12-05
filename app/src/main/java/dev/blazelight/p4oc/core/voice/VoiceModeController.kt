@@ -21,7 +21,12 @@ class VoiceModeController(
     private val stt: VoiceController,
     private val tts: TtsSpeaker,
     private val actions: Actions,
+    /** Decides whether an utterance belongs to the enrolled speaker. Null = no isolation. */
+    private val speakerGate: SpeakerGateCheck? = null,
 ) {
+    fun interface SpeakerGateCheck {
+        fun isEnrolledSpeaker(samples: FloatArray): Boolean
+    }
     interface Actions {
         /** Creates (or reuses) the side conversation. False when it cannot be created. */
         suspend fun prepareSideChat(): Boolean
@@ -95,12 +100,17 @@ class VoiceModeController(
 
     private fun listen() {
         _state.value = _state.value.copy(phase = Phase.Listening, message = null)
-        stt.start(onText = { }, onUtterance = ::onUtterance)
+        stt.start(onText = { }, onUtterance = { text, samples -> onUtterance(text, samples) })
     }
 
     @Suppress("ReturnCount")
-    private fun onUtterance(text: String) {
+    private fun onUtterance(text: String, samples: FloatArray) {
         if (_state.value.phase != Phase.Listening) return
+        // Voice isolation: other people in the car are dropped before the wake word is considered.
+        if (speakerGate?.isEnrolledSpeaker(samples) == false) {
+            _state.value = _state.value.copy(lastHeard = "ignored another speaker")
+            return
+        }
         _state.value = _state.value.copy(lastHeard = text)
         // "… and then opencode" ends the utterance; the next one carries the request.
         if (awaitingPrompt && !VoiceCommandParser.hasWakeWord(text)) {

@@ -63,7 +63,7 @@ class VoiceInputController(
     private var loadedModelId: String? = null
 
     @Suppress("TooGenericExceptionCaught")
-    override fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit) {
+    override fun start(onText: (String) -> Unit, onUtterance: (String, FloatArray) -> Unit) {
         if (_state.value.phase == VoicePhase.Listening || _state.value.phase == VoicePhase.Preparing) return
         val model = modelStore.selectedModel()
         if (!modelStore.isReady(model)) {
@@ -86,7 +86,7 @@ class VoiceInputController(
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
                 runSession(engine, audio, onText)
-                onUtterance(committed)
+                onUtterance(committed, synchronized(windowLock) { window.toSamples() })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

@@ -30,7 +30,10 @@ interface VoiceController {
      * Starts listening. [onText] receives interim text for the composer; [onUtterance] receives a
      * completed utterance (one endpoint's worth), which is what continuous voice mode acts on.
      */
-    fun start(onText: (String) -> Unit, onUtterance: (String) -> Unit = {})
+    fun start(
+        onText: (String) -> Unit,
+        onUtterance: (text: String, samples: FloatArray) -> Unit = { _, _ -> },
+    )
 
     /** Stops and keeps the text in the field. */
     fun stop(onText: (String) -> Unit)

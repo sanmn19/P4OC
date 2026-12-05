@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
 import dev.blazelight.p4oc.core.voice.SherpaStreamingRecognizer
+import dev.blazelight.p4oc.core.voice.SpeakerModelStore
 import dev.blazelight.p4oc.core.voice.VoiceAssistant
+import dev.blazelight.p4oc.core.voice.VoiceEnroller
 import dev.blazelight.p4oc.core.voice.WavPcm
 import dev.blazelight.p4oc.core.voice.WhisperModel
 import dev.blazelight.p4oc.core.voice.WhisperModelStore
@@ -23,6 +25,8 @@ class VoiceSettingsViewModel constructor(
     private val settingsDataStore: SettingsDataStore,
     private val modelStore: WhisperModelStore,
     private val sherpaStore: SherpaModelStore,
+    private val speakerStore: SpeakerModelStore,
+    private val enroller: VoiceEnroller,
 ) : ViewModel() {
 
     private val _selectedModel = MutableStateFlow(WhisperModel.DEFAULT)
@@ -30,6 +34,45 @@ class VoiceSettingsViewModel constructor(
 
     val modelStates = modelStore.states
     val sherpaState = sherpaStore.state
+    val speakerState = speakerStore.state
+    val enrollState = enroller.state
+
+    private val _isolation = MutableStateFlow(SettingsDataStore.VoiceIsolationSettings())
+    val isolation: StateFlow<SettingsDataStore.VoiceIsolationSettings> = _isolation.asStateFlow()
+
+    fun downloadSpeakerModel() {
+        viewModelScope.launch { speakerStore.download() }
+    }
+
+    fun deleteSpeakerModel() {
+        speakerStore.delete()
+        viewModelScope.launch { settingsDataStore.setVoiceProfile(emptyList()) }
+    }
+
+    fun setVoiceIsolationEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setVoiceIsolationEnabled(enabled) }
+    }
+
+    fun setVoiceIsolationThreshold(threshold: Float) {
+        viewModelScope.launch { settingsDataStore.setVoiceIsolationThreshold(threshold) }
+    }
+
+    /** Records the user's voice once and stores the profile for the whole app. */
+    fun enrollVoice() {
+        viewModelScope.launch {
+            val embedding = enroller.enroll()
+            if (embedding != null) {
+                settingsDataStore.setVoiceProfile(embedding)
+                settingsDataStore.setVoiceIsolationEnabled(true)
+            }
+        }
+    }
+
+    fun removeVoiceProfile() {
+        viewModelScope.launch { settingsDataStore.setVoiceProfile(emptyList()) }
+    }
+
+    fun resetEnrollment() = enroller.reset()
 
     private val _assistant = MutableStateFlow(VoiceAssistant.DEFAULT)
     val assistant: StateFlow<VoiceAssistant> = _assistant.asStateFlow()
@@ -107,6 +150,9 @@ class VoiceSettingsViewModel constructor(
             settingsDataStore.voiceAssistantId.collect { id ->
                 _assistant.value = VoiceAssistant.fromId(id)
             }
+        }
+        viewModelScope.launch {
+            settingsDataStore.voiceIsolation.collect { _isolation.value = it }
         }
     }
 
