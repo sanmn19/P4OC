@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.blazelight.p4oc.core.voice.VoiceModeController
+import dev.blazelight.p4oc.ui.theme.PocketCodeTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,12 +19,15 @@ class VoiceModeHeaderTest {
     @Test
     fun listeningStateShowsWakeWordPrompt() {
         composeRule.setContent {
-            dev.blazelight.p4oc.ui.theme.PocketCodeTheme {
-            VoiceModeHeader(
-                state = VoiceModeController.State(active = true, phase = VoiceModeController.Phase.Listening),
-                chatTitle = "Link tap test",
-                onStop = {},
-            )
+            PocketCodeTheme {
+                VoiceModeHeader(
+                    state = VoiceModeController.State(
+                        active = true,
+                        phase = VoiceModeController.Phase.Listening,
+                    ),
+                    chatTitle = "Link tap test",
+                    onStop = {},
+                )
             }
         }
 
@@ -33,12 +37,15 @@ class VoiceModeHeaderTest {
     @Test
     fun capturingStateSaysRecording() {
         composeRule.setContent {
-            dev.blazelight.p4oc.ui.theme.PocketCodeTheme {
-            VoiceModeHeader(
-                state = VoiceModeController.State(active = true, phase = VoiceModeController.Phase.Capturing),
-                chatTitle = "Link tap test",
-                onStop = {},
-            )
+            PocketCodeTheme {
+                VoiceModeHeader(
+                    state = VoiceModeController.State(
+                        active = true,
+                        phase = VoiceModeController.Phase.Capturing,
+                    ),
+                    chatTitle = "Link tap test",
+                    onStop = {},
+                )
             }
         }
 
