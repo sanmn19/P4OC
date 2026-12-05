@@ -36,7 +36,7 @@ object VoiceCommandParser {
      * utterance; whatever precedes it is ignored and whatever follows it is the request.
      */
     private val WAKE_WORD = Regex(
-        """(?:hey\s+|ok\s+|okay\s+)?open[\s-]?code\b[\s,.:;!?-]*""",
+        """(?:hey\s+|ok\s+|okay\s+)?open[\s-]?cod(?:e|es|ed)?\b[\s,.:;!?-]*""",
         RegexOption.IGNORE_CASE,
     )
     private val MAIN_THREAD = Regex(

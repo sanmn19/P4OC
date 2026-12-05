@@ -41,7 +41,8 @@ class VoiceModeController(
         suspend fun resetSideChat()
     }
 
-    enum class Phase { Off, Listening, Thinking, Speaking }
+    /** [Capturing] is shown in red from the wake word until the request has been sent. */
+    enum class Phase { Off, Listening, Capturing, Thinking, Speaking }
 
     data class State(
         val active: Boolean = false,
@@ -105,7 +106,9 @@ class VoiceModeController(
 
     @Suppress("ReturnCount")
     private fun onUtterance(text: String, samples: FloatArray) {
-        if (_state.value.phase != Phase.Listening) return
+        // Capturing is valid too: the wake word was heard and the request is still coming.
+        val phase = _state.value.phase
+        if (phase != Phase.Listening && phase != Phase.Capturing) return
         // Voice isolation: other people in the car are dropped before the wake word is considered.
         if (speakerGate?.isEnrolledSpeaker(samples) == false) {
             _state.value = _state.value.copy(lastHeard = "ignored another speaker")
@@ -117,6 +120,7 @@ class VoiceModeController(
             awaitingPrompt = false
             val prompt = text.trim()
             if (prompt.isNotEmpty()) {
+                _state.value = _state.value.copy(phase = Phase.Capturing)
                 runCommand { actions.askSideChat(prompt) }
                 return
             }
@@ -124,9 +128,11 @@ class VoiceModeController(
         val command = VoiceCommandParser.parse(text)
         if (command is VoiceCommand.Ignored) {
             awaitingPrompt = VoiceCommandParser.hasWakeWord(text)
+            if (awaitingPrompt) _state.value = _state.value.copy(phase = Phase.Capturing)
             return
         }
         awaitingPrompt = false
+        _state.value = _state.value.copy(phase = Phase.Capturing)
         when (command) {
             is VoiceCommand.Reset -> runCommand {
                 actions.resetSideChat()
@@ -140,11 +146,14 @@ class VoiceModeController(
     private fun runCommand(block: suspend () -> String?) {
         stt.stop { }
         scope.launch {
-            _state.value = _state.value.copy(phase = Phase.Thinking)
+            // Stay in the red capture state until the request has actually been sent; the
+            // block returns once the send (and its reply fetch) completed.
+            _state.value = _state.value.copy(phase = Phase.Capturing)
             val reply = runCatching { block() }.getOrElse { error ->
                 AppLog.w(TAG, "Voice command failed: ${error.javaClass.simpleName}")
                 null
             }
+            _state.value = _state.value.copy(phase = Phase.Thinking)
             val summary = SpeechSummary.summarize(reply)
             if (summary.isNotBlank()) {
                 _state.value = _state.value.copy(phase = Phase.Speaking, lastReply = summary)

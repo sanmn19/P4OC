@@ -35,6 +35,8 @@ class SherpaVoiceController(
         const val SAMPLE_RATE = 16_000
         const val CHUNK_SAMPLES = 1_600 // 100 ms
         const val EMIT_INTERVAL_MS = 250L
+        const val SILENCE_FINALISE_MS = 700L
+        const val SILENCE_RMS = 0.006f
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -131,6 +133,7 @@ class SherpaVoiceController(
     private var committed = ""
     private var lastEmitAt = 0L
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun CoroutineScope.runSession(
         engine: SherpaStreamingRecognizer,
         audio: AudioRecord,
@@ -139,6 +142,7 @@ class SherpaVoiceController(
     ) {
         committed = ""
         val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
+        var lastVoiceAt = System.currentTimeMillis()
         val chunk = ShortArray(CHUNK_SAMPLES)
         while (isActive && !stopping) {
             val read = audio.read(chunk, 0, chunk.size)
@@ -148,7 +152,9 @@ class SherpaVoiceController(
             utteranceAudio.addAll(samples.toList())
             var sum = 0f
             for (sample in samples) sum += sample * sample
-            _state.update { it.copy(level = kotlin.math.sqrt(sum / read).coerceIn(0f, 1f)) }
+            val rms = kotlin.math.sqrt(sum / read)
+            if (rms > SILENCE_RMS) lastVoiceAt = System.currentTimeMillis()
+            _state.update { it.copy(level = rms.coerceIn(0f, 1f)) }
             val partial = withLock {
                 engine.accept(samples)
                 engine.text()
@@ -158,7 +164,12 @@ class SherpaVoiceController(
                 lastEmitAt = now
                 onText((committed + " " + partial).trim())
             }
-            if (withLock { engine.isEndpoint() }) {
+            // Whisper-style finalisation: an endpoint OR a silence gap after speech closes the
+            // utterance, so a missed endpoint never swallows the request.
+            val endpoint = withLock { engine.isEndpoint() }
+            val quiet = partial.isNotBlank() &&
+                System.currentTimeMillis() - lastVoiceAt > SILENCE_FINALISE_MS
+            if (endpoint || quiet) {
                 val utterance = (committed + " " + partial).trim()
                 committed = ""
                 withLock { engine.reset() }

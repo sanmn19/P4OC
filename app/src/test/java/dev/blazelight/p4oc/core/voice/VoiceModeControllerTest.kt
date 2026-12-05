@@ -141,6 +141,20 @@ class VoiceModeControllerTest {
     }
 
     @Test
+    fun `phase turns capturing between wake word and send`() = runTest {
+        val stt = FakeStt()
+        val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())
+
+        controller.start()
+        advanceUntilIdle()
+        stt.utterance!!.invoke("opencode", FloatArray(16000))
+        advanceUntilIdle()
+
+        assertEquals(VoiceModeController.Phase.Capturing, controller.state.value.phase)
+        controller.stop()
+    }
+
+    @Test
     fun `listening resumes after a reply`() = runTest {
         val stt = FakeStt()
         val controller = VoiceModeController(this, stt, FakeTts(), RecordingActions())

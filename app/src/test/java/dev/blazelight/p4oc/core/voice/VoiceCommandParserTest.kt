@@ -23,6 +23,19 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun `recognition spellings of the wake word are accepted`() {
+        val variants = listOf(
+            "Open code, explain the options",
+            "open-code explain the options",
+            "opencode explain the options",
+            "OpenCode: explain the options",
+        )
+        variants.forEach { text ->
+            assertEquals(text, VoiceCommand.Side("explain the options"), VoiceCommandParser.parse(text))
+        }
+    }
+
+    @Test
     fun `main thread prefix targets the open chat`() {
         assertEquals(
             VoiceCommand.Main("add a test for the parser"),

@@ -63,7 +63,9 @@ fun VoiceModeHeader(
         ),
         label = "phase",
     )
-    val banner = theme.success
+    // Green while waiting for the wake word, red from the wake word until the request is sent.
+    val capturing = state.phase == VoiceModeController.Phase.Capturing
+    val banner = if (capturing) theme.error else theme.success
     val amplitude = 6f + state.level.coerceIn(0f, 1f) * 22f
     val speaking = state.phase == VoiceModeController.Phase.Speaking
 
@@ -112,6 +114,8 @@ fun VoiceModeHeader(
                     text = when (state.phase) {
                         VoiceModeController.Phase.Listening ->
                             stringResource(R.string.voice_mode_listening)
+                        VoiceModeController.Phase.Capturing ->
+                            stringResource(R.string.voice_mode_recording)
                         VoiceModeController.Phase.Thinking ->
                             stringResource(R.string.voice_mode_thinking)
                         VoiceModeController.Phase.Speaking ->
