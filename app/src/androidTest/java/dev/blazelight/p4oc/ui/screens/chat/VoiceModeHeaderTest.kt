@@ -19,11 +19,14 @@ class VoiceModeHeaderTest {
     fun listeningStateShowsWakeWordPrompt() {
         composeRule.setContent {
             dev.blazelight.p4oc.ui.theme.PocketCodeTheme {
-            VoiceModeHeader(
-                state = VoiceModeController.State(active = true, phase = VoiceModeController.Phase.Listening),
-                chatTitle = "Link tap test",
-                onStop = {},
-            )
+                VoiceModeHeader(
+                    state = VoiceModeController.State(
+                        active = true,
+                        phase = VoiceModeController.Phase.Listening,
+                    ),
+                    chatTitle = "Link tap test",
+                    onStop = {},
+                )
             }
         }
 
@@ -34,11 +37,14 @@ class VoiceModeHeaderTest {
     fun capturingStateSaysRecording() {
         composeRule.setContent {
             dev.blazelight.p4oc.ui.theme.PocketCodeTheme {
-            VoiceModeHeader(
-                state = VoiceModeController.State(active = true, phase = VoiceModeController.Phase.Capturing),
-                chatTitle = "Link tap test",
-                onStop = {},
-            )
+                VoiceModeHeader(
+                    state = VoiceModeController.State(
+                        active = true,
+                        phase = VoiceModeController.Phase.Capturing,
+                    ),
+                    chatTitle = "Link tap test",
+                    onStop = {},
+                )
             }
         }
 

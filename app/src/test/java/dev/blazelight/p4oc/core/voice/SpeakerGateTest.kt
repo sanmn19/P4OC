@@ -53,6 +53,22 @@ class SpeakerGateTest {
     }
 
     @Test
+    fun `similarity is symmetric`() {
+        val a = floatArrayOf(0.3f, 0.9f, 0.1f)
+        val b = floatArrayOf(0.5f, 0.2f, 0.7f)
+
+        assertEquals(SpeakerGate.similarity(a, b), SpeakerGate.similarity(b, a), 0.0001f)
+    }
+
+    @Test
+    fun `a zero candidate cannot match a profile`() {
+        val zero = FloatArray(3)
+
+        assertEquals(0f, SpeakerGate.similarity(profile, zero), 0.001f)
+        assertFalse(SpeakerGate.isSameSpeaker(profile, zero, 0.3f, tolerance = 0.15f))
+    }
+
+    @Test
     fun `mismatched dimensions are rejected`() {
         assertEquals(0f, SpeakerGate.similarity(profile, floatArrayOf(1f, 0f)), 0.001f)
     }
