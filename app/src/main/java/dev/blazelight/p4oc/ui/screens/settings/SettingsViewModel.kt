@@ -3,6 +3,7 @@ package dev.blazelight.p4oc.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.blazelight.p4oc.core.datastore.ConnectionSettings
+import dev.blazelight.p4oc.core.datastore.SavedServer
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.network.ConnectionState
 import dev.blazelight.p4oc.core.network.ServerConnectionRegistry
@@ -31,15 +32,48 @@ class SettingsViewModel constructor(
         settingsDataStore.connectionSettings
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ConnectionSettings())
 
+    val scopedServerEndpointKey: String? =
+        (connectionContext as? SettingsConnectionContext.Tab)?.owner?.workspace?.server?.endpointKey
+    private val scopedServerDisplayName: String? =
+        (connectionContext as? SettingsConnectionContext.Tab)?.owner?.workspace?.server?.displayName
+
     /**
      * Display name of the server these settings are scoped to, or `null` when Settings was opened
      * outside any workspace tab. Provider/agent/skill configuration lives on one specific server,
      * so with several servers registered there is no meaningful "current" one to target — the
      * caller hides that group instead of showing it permanently disabled.
+     *
+     * Resolved from saved servers so an inline rename is reflected immediately, not only after
+     * reconnecting.
      */
-    val scopedServerName: String? = when (val context = connectionContext) {
-        SettingsConnectionContext.Global -> null
-        is SettingsConnectionContext.Tab -> context.owner.workspace.server.displayName
+    val scopedServerName: StateFlow<String?> = settingsDataStore.savedServers
+        .map { servers ->
+            val key = scopedServerEndpointKey ?: return@map null
+            servers.firstOrNull { it.endpointKey == key }?.displayName ?: scopedServerDisplayName
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(SCOPED_SERVER_SUBSCRIPTION_MS),
+            scopedServerDisplayName,
+        )
+
+    /** Every saved server, shown in global Settings so each one can be renamed in place. */
+    val savedServers: StateFlow<List<SavedServer>> = settingsDataStore.savedServers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SCOPED_SERVER_SUBSCRIPTION_MS), emptyList())
+
+    /** Persists a new user-facing name for the server these settings are scoped to. */
+    fun renameServer(name: String) {
+        val key = scopedServerEndpointKey ?: return
+        renameServer(key, name)
+    }
+
+    /** Persists a new user-facing name for any saved server. */
+    fun renameServer(endpointKey: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            settingsDataStore.renameSavedServer(endpointKey, trimmed)
+        }
     }
 
     /** Whether the app is currently connected to an OpenCode server. */
@@ -119,6 +153,7 @@ class SettingsViewModel constructor(
 
     private companion object {
         val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1")
+        const val SCOPED_SERVER_SUBSCRIPTION_MS = 5_000L
     }
 }
 

@@ -30,6 +30,7 @@ import dev.blazelight.p4oc.BuildConfig
 import dev.blazelight.p4oc.R
 import dev.blazelight.p4oc.domain.model.SessionPresence
 import dev.blazelight.p4oc.ui.components.TuiConfirmDialog
+import dev.blazelight.p4oc.ui.components.TuiInputDialog
 import dev.blazelight.p4oc.ui.components.TuiSectionHeader
 import dev.blazelight.p4oc.ui.components.TuiTopBar
 import dev.blazelight.p4oc.ui.components.status.SessionStatusDot
@@ -59,9 +60,12 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
+    val scopedServerName by viewModel.scopedServerName.collectAsStateWithLifecycle()
+    val savedServers by viewModel.savedServers.collectAsStateWithLifecycle()
     var showDisconnectDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ServerRenameTarget?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val theme = LocalOpenCodeTheme.current
@@ -84,16 +88,29 @@ fun SettingsScreen(
         ) {
             // Server-scoped configuration only appears when Settings was opened from a workspace
             // tab; opened globally there is no single server these could apply to.
-            val scopedServerName = viewModel.scopedServerName
-            if (scopedServerName != null) {
+            val serverName = scopedServerName
+            if (serverName != null) {
                 // Server info (non-clickable)
                 SettingsItem(
                     icon = if (uiState.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
-                    title = scopedServerName,
+                    title = serverName,
                     subtitle = uiState.serverUrl
                 )
 
-                TuiSectionHeader(stringResource(R.string.settings_group_server, scopedServerName))
+                SettingsItem(
+                    icon = Icons.Default.Edit,
+                    title = stringResource(R.string.settings_server_name),
+                    subtitle = stringResource(R.string.settings_server_name_desc),
+                    onClick = {
+                        viewModel.scopedServerEndpointKey?.let { endpointKey ->
+                            renameTarget = ServerRenameTarget(endpointKey, serverName)
+                        }
+                    },
+                    showChevron = true,
+                    testTag = "settings_server_name_item"
+                )
+
+                TuiSectionHeader(stringResource(R.string.settings_group_server, serverName))
 
                 SettingsItem(
                     icon = Icons.Default.SmartToy,
@@ -148,6 +165,21 @@ fun SettingsScreen(
                     showChevron = isConnected,
                     enabled = isConnected
                 )
+            } else if (savedServers.isNotEmpty()) {
+                TuiSectionHeader(stringResource(R.string.settings_group_servers))
+
+                savedServers.forEach { server ->
+                    SettingsItem(
+                        icon = Icons.Default.Cloud,
+                        title = server.displayName,
+                        subtitle = server.endpoint,
+                        onClick = {
+                            renameTarget = ServerRenameTarget(server.endpointKey, server.displayName)
+                        },
+                        showChevron = true,
+                        testTag = "settings_server_${server.endpointKey}"
+                    )
+                }
             }
 
             TuiSectionHeader(stringResource(R.string.settings_group_app))
@@ -269,6 +301,20 @@ fun SettingsScreen(
         )
     }
 
+    renameTarget?.let { target ->
+        TuiInputDialog(
+            onDismissRequest = { renameTarget = null },
+            onConfirm = { newName -> viewModel.renameServer(target.endpointKey, newName) },
+            title = stringResource(R.string.settings_server_name),
+            initialValue = target.name,
+            label = stringResource(R.string.settings_server_name_label),
+            placeholder = stringResource(R.string.settings_server_name_placeholder),
+            confirmText = stringResource(R.string.file_editor_save),
+            dismissText = stringResource(R.string.button_cancel),
+            modifier = Modifier.testTag("settings_server_name_dialog"),
+        )
+    }
+
     if (showAboutDialog) {
         dev.blazelight.p4oc.ui.components.TuiAlertDialog(
             onDismissRequest = { showAboutDialog = false },
@@ -341,6 +387,11 @@ fun SettingsScreen(
         }
     }
 }
+
+private data class ServerRenameTarget(
+    val endpointKey: String,
+    val name: String,
+)
 
 /** What can be said in voice mode: the wake word, both destinations and the reset phrase. */
 @Composable

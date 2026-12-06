@@ -103,6 +103,7 @@ class ChatViewModelDraftPersistenceTest {
         every { settingsDataStore.chatSettings } returns flowOf(ChatSettings())
         every { settingsDataStore.visualSettings } returns flowOf(VisualSettings())
         every { settingsDataStore.notificationSettings } returns flowOf(NotificationSettings())
+        every { settingsDataStore.savedServers } returns flowOf(emptyList())
         every { settingsDataStore.voiceModelId } returns flowOf(dev.blazelight.p4oc.core.voice.WhisperModel.DEFAULT.id)
         every { settingsDataStore.voiceAssistantId } returns
             flowOf(dev.blazelight.p4oc.core.voice.VoiceAssistant.DEFAULT.id)

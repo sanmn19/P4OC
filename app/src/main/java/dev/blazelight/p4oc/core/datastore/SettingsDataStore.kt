@@ -587,6 +587,39 @@ class SettingsDataStore constructor(
 
     suspend fun updateSavedServer(server: SavedServer) = upsertSavedServer(server)
 
+    /**
+     * Renames a saved server and every other stored representation of the same endpoint (active
+     * connection and recent-server history), so the merged [savedServers] flow immediately shows
+     * the new name instead of the older last-connection copy.
+     */
+    suspend fun renameSavedServer(endpointKey: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = savedServersFromPreferences(prefs)
+            val server = current.firstOrNull { it.endpointKey == endpointKey } ?: return@edit
+            val updated = SavedServerRegistry.upsert(current, server.copy(displayName = trimmed))
+            prefs[KEY_SAVED_SERVERS] = json.encodeToString(updated)
+
+            val activeUrl = prefs[KEY_SERVER_URL]
+            if (activeUrl != null && ServerUrl.endpointKey(activeUrl) == endpointKey) {
+                prefs[KEY_SERVER_NAME] = trimmed
+            }
+
+            val storedRecent = prefs[KEY_RECENT_SERVERS]
+            if (storedRecent != null) {
+                val renamedRecent = parseRecentServersLenient(storedRecent).map { recent ->
+                    if (ServerUrl.endpointKey(recent.url) == endpointKey) {
+                        recent.copy(name = trimmed)
+                    } else {
+                        recent
+                    }
+                }
+                prefs[KEY_RECENT_SERVERS] = json.encodeToString(renamedRecent)
+            }
+        }
+    }
+
     suspend fun removeSavedServer(id: String, removeCredentials: Boolean = true) {
         var removed: SavedServer? = null
         context.dataStore.edit { prefs ->

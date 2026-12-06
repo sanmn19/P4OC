@@ -143,6 +143,9 @@
     <!-- First-run setup (design 01) -->
     <string name="setup_brand_title">P4OC</string>
     <string name="setup_brand_tagline">Pocket for OpenCode</string>
+    <string name="setup_server_name_label">SERVER NAME</string>
+    <string name="setup_server_name_placeholder">e.g. Studio Mac</string>
+    <string name="cd_server_name_field">Server name</string>
     <string name="setup_server_url_label">SERVER URL</string>
     <string name="setup_field_required">· required</string>
     <string name="setup_field_optional">· optional</string>
@@ -162,7 +165,12 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
+    <string name="settings_group_servers">Servers</string>
     <string name="settings_group_server">Server · %1$s</string>
+    <string name="settings_server_name">Server name</string>
+    <string name="settings_server_name_desc">Shown on chats from this server</string>
+    <string name="settings_server_name_label">Name</string>
+    <string name="settings_server_name_placeholder">e.g. Studio Mac</string>
     <string name="notification_routing_section">Routing · per server</string>
     <string name="notification_routing_all">All</string>
     <string name="notification_routing_mentions">Mentions</string>

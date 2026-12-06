@@ -303,6 +303,7 @@ private fun manualServerSection(
             state = uiState.toRemoteServerState(),
             actions = RemoteServerActions(
                 viewModel::setRemoteUrl,
+                viewModel::setServerName,
                 viewModel::setUsername,
                 viewModel::setPassword,
                 viewModel::setAllowInsecure,
@@ -340,6 +341,7 @@ internal fun serverUrlTextFieldValue(url: String): TextFieldValue =
 
 private data class RemoteServerState(
     val url: String,
+    val name: String,
     val username: String,
     val password: String,
     val allowInsecure: Boolean,
@@ -349,6 +351,7 @@ private data class RemoteServerState(
 
 private fun ServerUiState.toRemoteServerState() = RemoteServerState(
     url = remoteUrl,
+    name = serverNameCandidate.orEmpty(),
     username = username,
     password = password,
     allowInsecure = allowInsecure,
@@ -358,6 +361,7 @@ private fun ServerUiState.toRemoteServerState() = RemoteServerState(
 
 private data class RemoteServerActions(
     val onUrlChange: (String) -> Unit,
+    val onServerNameChange: (String) -> Unit,
     val onUsernameChange: (String) -> Unit,
     val onPasswordChange: (String) -> Unit,
     val onAllowInsecureChange: (Boolean) -> Unit,
@@ -387,6 +391,10 @@ private fun remoteServerSection(
                 urlFieldValue = value
                 actions.onUrlChange(value.text)
             },
+        )
+        serverNameField(
+            value = state.name,
+            onValueChange = actions.onServerNameChange,
         )
         credentialsSection(
             state = state,
@@ -458,6 +466,58 @@ private fun remoteUrlField(
                         }
                         inner()
                     }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun serverNameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    val contentDescription = stringResource(R.string.cd_server_name_field)
+    Column {
+        serverFieldLabel(
+            stringResource(R.string.setup_server_name_label),
+            stringResource(R.string.setup_field_optional),
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Sizing.buttonHeightLg)
+                .background(theme.backgroundPanel, RectangleShape)
+                .border(Sizing.strokeMd, theme.borderSubtle, RectangleShape)
+                .semantics { this.contentDescription = contentDescription }
+                .testTag("server_name_input"),
+            singleLine = true,
+            textStyle = TextStyle(
+                color = theme.text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = TuiCodeFontSize.xl,
+            ),
+            cursorBrush = SolidColor(theme.primary),
+            decorationBox = { inner ->
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.setup_server_name_placeholder),
+                            color = theme.textMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = TuiCodeFontSize.xl,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
             },
         )
@@ -957,6 +1017,7 @@ private fun savedServerEditorForm(presentation: SavedServerEditorPresentation, o
             uiState.toRemoteServerState(),
             RemoteServerActions(
                 viewModel::setRemoteUrl,
+                viewModel::setServerName,
                 viewModel::setUsername,
                 viewModel::setPassword,
                 viewModel::setAllowInsecure,

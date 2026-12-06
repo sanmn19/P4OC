@@ -177,6 +177,10 @@ class ServerViewModel constructor(
         _uiState.update { it.copy(remoteUrl = url, serverNameCandidate = null, error = null) }
     }
 
+    fun setServerName(name: String) {
+        _uiState.update { it.copy(serverNameCandidate = name.trim().takeIf(String::isNotEmpty)) }
+    }
+
     fun setUsername(username: String) {
         _uiState.update { it.copy(username = username) }
     }

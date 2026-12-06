@@ -379,6 +379,20 @@ class ChatViewModel constructor(
     private val repositorySessionState: StateFlow<dev.blazelight.p4oc.data.session.SessionUiState> =
         sessionRepository.sessionUiState(SessionId(sessionId))
 
+    /** User-facing server name; follows renames in Settings without requiring a reconnect. */
+    val serverName: StateFlow<String> = settingsDataStore.savedServers
+        .map { servers ->
+            val server = workspaceClient.workspace.server
+            servers.firstOrNull { it.endpointKey == server.endpointKey }?.displayName
+                ?: server.displayName
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(SERVER_NAME_SUBSCRIPTION_MS),
+            workspaceClient.workspace.server.displayName,
+        )
+
     val connectionState: StateFlow<ConnectionState> = workspaceClient.connectionState
     val supportsSessionTodos: Boolean get() = workspaceClient.supportsSessionTodos
 
@@ -555,6 +569,7 @@ class ChatViewModel constructor(
         private const val HTTP_CONFLICT = 409
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
+        private const val SERVER_NAME_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
         private const val VOICE_LOG_ID_SUFFIX = 6
         private const val PLAN_AGENT = "plan"

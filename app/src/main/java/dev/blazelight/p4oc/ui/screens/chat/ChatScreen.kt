@@ -53,6 +53,7 @@ import dev.blazelight.p4oc.ui.components.TuiAlertDialog
 import dev.blazelight.p4oc.ui.components.TuiButton
 import dev.blazelight.p4oc.ui.components.TuiConfirmDialog
 import dev.blazelight.p4oc.ui.components.TuiDropdownMenuItem
+import dev.blazelight.p4oc.ui.components.ServerTag
 import dev.blazelight.p4oc.ui.components.TuiLoadingScreen
 import dev.blazelight.p4oc.ui.components.TuiSnackbar
 import dev.blazelight.p4oc.ui.components.TuiTopBar
@@ -181,6 +182,7 @@ fun ChatScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val serverName by viewModel.serverName.collectAsStateWithLifecycle()
     val branchName by viewModel.branchName.collectAsStateWithLifecycle()
     val sessionConnectionState by viewModel.sessionConnectionState.collectAsStateWithLifecycle()
     val visualSettings by viewModel.visualSettings.collectAsStateWithLifecycle()
@@ -681,6 +683,7 @@ fun ChatScreen(
                 // v2 sessions start without a title; match Home's fallback instead of rendering an empty header.
                 title = uiState.session?.title?.ifBlank { "Untitled session" } ?: "Chat",
                 connectionState = connectionState,
+                serverName = serverName,
                 onBack = onNavigateBack,
                 onTerminal = onOpenTerminal,
                 onFiles = onOpenFiles,
@@ -1311,6 +1314,7 @@ private fun RunNoticeBanner(message: String) {
 private fun ChatTopBar(
     title: String,
     connectionState: ConnectionState,
+    serverName: String,
     onBack: () -> Unit,
     onTerminal: () -> Unit,
     onFiles: () -> Unit,
@@ -1364,18 +1368,27 @@ private fun ChatTopBar(
                         }
                     }
                 }
-                // Branch sits below the title so it gets full width instead of
-                // being squeezed/truncated in the actions row.
-                branchName?.let { branch ->
-                    Text(
-                        text = "${stringResource(R.string.vcs_branch_prefix)} $branch",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace
-                        ),
-                        color = theme.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                // Server identity and branch sit below the title so they get full width
+                // instead of being squeezed/truncated in the actions row.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    ServerTag(
+                        name = serverName,
+                        modifier = Modifier.testTag("chat_server_tag"),
                     )
+                    branchName?.let { branch ->
+                        Text(
+                            text = "${stringResource(R.string.vcs_branch_prefix)} $branch",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            color = theme.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         },
