@@ -72,6 +72,7 @@ val appModule = module {
     single { NotificationHelper(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.WhisperModelStore(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.SherpaModelStore(androidContext()) }
+    single { dev.blazelight.p4oc.core.voice.MoonshineModelStore(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.SpeakerModelStore(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.VoiceEnroller(get()) }
     single { dev.blazelight.p4oc.core.share.ShareInbox() }

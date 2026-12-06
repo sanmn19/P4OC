@@ -3,6 +3,7 @@ package dev.blazelight.p4oc.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
+import dev.blazelight.p4oc.core.voice.MoonshineModelStore
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
 import dev.blazelight.p4oc.core.voice.SherpaStreamingRecognizer
 import dev.blazelight.p4oc.core.voice.SpeakerModelStore
@@ -25,6 +26,7 @@ class VoiceSettingsViewModel constructor(
     private val settingsDataStore: SettingsDataStore,
     private val modelStore: WhisperModelStore,
     private val sherpaStore: SherpaModelStore,
+    private val moonshineStore: MoonshineModelStore,
     private val speakerStore: SpeakerModelStore,
     private val enroller: VoiceEnroller,
 ) : ViewModel() {
@@ -34,6 +36,7 @@ class VoiceSettingsViewModel constructor(
 
     val modelStates = modelStore.states
     val sherpaState = sherpaStore.state
+    val moonshineState = moonshineStore.state
     val speakerState = speakerStore.state
     val enrollState = enroller.state
 
@@ -87,6 +90,27 @@ class VoiceSettingsViewModel constructor(
     }
 
     fun deleteSherpa() = sherpaStore.delete()
+
+    fun downloadMoonshine() {
+        viewModelScope.launch { moonshineStore.download() }
+    }
+
+    fun deleteMoonshine() = moonshineStore.delete()
+
+    /** Debug-only: proves the native Moonshine path loads and transcribes the sample. */
+    fun transcribeMoonshineSample(wavBytes: ByteArray) {
+        viewModelScope.launch {
+            _sampleResult.value = "Transcribing…"
+            if (!moonshineStore.isReady()) {
+                _sampleResult.value = "Download the Moonshine model first."
+                return@launch
+            }
+            val result = withContext(Dispatchers.Default) {
+                runCatching { moonshineStore.transcribe(wavBytes) }
+            }
+            _sampleResult.value = result.getOrElse { "Failed: ${it.javaClass.simpleName}" }
+        }
+    }
 
     private val _sampleResult = MutableStateFlow<String?>(null)
     val sampleResult: StateFlow<String?> = _sampleResult.asStateFlow()

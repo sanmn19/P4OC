@@ -252,12 +252,35 @@ fun ChatScreen(
     val sherpaController = remember {
         dev.blazelight.p4oc.core.voice.SherpaVoiceController(sherpaModelStore)
     }
+    val moonshineModelStore: dev.blazelight.p4oc.core.voice.MoonshineModelStore = koinInject()
+    val moonshineController = remember {
+        dev.blazelight.p4oc.core.voice.MoonshineVoiceController(
+            context.applicationContext,
+            moonshineModelStore,
+        )
+    }
     val voiceController: dev.blazelight.p4oc.core.voice.VoiceController =
-        if (voiceAssistant == dev.blazelight.p4oc.core.voice.VoiceAssistant.Sherpa) {
-            sherpaController
-        } else {
-            whisperController
+        when (voiceAssistant) {
+            dev.blazelight.p4oc.core.voice.VoiceAssistant.Sherpa -> sherpaController
+            dev.blazelight.p4oc.core.voice.VoiceAssistant.Moonshine -> moonshineController
+            dev.blazelight.p4oc.core.voice.VoiceAssistant.Whisper -> whisperController
         }
+    val streamingController: dev.blazelight.p4oc.core.voice.VoiceController =
+        if (voiceAssistant == dev.blazelight.p4oc.core.voice.VoiceAssistant.Moonshine) {
+            moonshineController
+        } else {
+            sherpaController
+        }
+    val streamingReady = if (voiceAssistant == dev.blazelight.p4oc.core.voice.VoiceAssistant.Moonshine) {
+        runCatching { moonshineModelStore.isReady() }.getOrDefault(false)
+    } else {
+        runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
+    }
+    val streamingNotice = if (voiceAssistant == dev.blazelight.p4oc.core.voice.VoiceAssistant.Moonshine) {
+        R.string.voice_mode_needs_moonshine
+    } else {
+        R.string.voice_mode_needs_sherpa
+    }
     val voiceState by voiceController.state.collectAsStateWithLifecycle()
     val ttsSpeaker = remember {
         dev.blazelight.p4oc.core.voice.SystemTtsSpeaker(context.applicationContext)
@@ -297,10 +320,10 @@ fun ChatScreen(
     )
     val voiceModeScope = rememberCoroutineScope()
     val voiceCue = remember { dev.blazelight.p4oc.core.voice.SystemVoiceCue() }
-    val voiceMode = remember(voiceModeScope) {
+    val voiceMode = remember(voiceModeScope, voiceAssistant) {
         dev.blazelight.p4oc.core.voice.VoiceModeController(
             scope = voiceModeScope,
-            stt = sherpaController,
+            stt = streamingController,
             tts = ttsSpeaker,
             actions = object : dev.blazelight.p4oc.core.voice.VoiceModeController.Actions {
                 override suspend fun prepareSideChat() = viewModel.prepareVoiceSideChat()
@@ -318,6 +341,10 @@ fun ChatScreen(
         )
     }
     val voiceModeState by voiceMode.state.collectAsStateWithLifecycle()
+    // Switching engines replaces the controller; stop the old one so it cannot keep the mic.
+    DisposableEffect(voiceMode) {
+        onDispose { voiceMode.stop() }
+    }
     var voiceModeNotice by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         onDispose {
@@ -328,6 +355,7 @@ fun ChatScreen(
             viewModel.releaseVoiceSideChatAsync()
             whisperController.release()
             sherpaController.release()
+            moonshineController.release()
         }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -347,13 +375,12 @@ fun ChatScreen(
         }
     }
     val startVoiceMode: () -> Unit = {
-        val ready = runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
         val granted = ContextCompat.checkSelfPermission(
             context,
             android.Manifest.permission.RECORD_AUDIO,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         when {
-            !ready -> voiceModeNotice = context.getString(R.string.voice_mode_needs_sherpa)
+            !streamingReady -> voiceModeNotice = context.getString(streamingNotice)
             granted -> voiceMode.start()
             else -> voiceModePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
         }

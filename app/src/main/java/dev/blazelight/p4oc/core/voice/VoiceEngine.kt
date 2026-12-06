@@ -5,7 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 /** Speech-to-text engines the user can pick in Settings -> Voice. */
 enum class VoiceAssistant(val id: String, val label: String) {
     Whisper("whisper", "Whisper (on-device)"),
-    Sherpa("sherpa", "Sherpa-onnx streaming");
+    Sherpa("sherpa", "Sherpa-onnx streaming"),
+    Moonshine("moonshine", "Moonshine streaming");
 
     companion object {
         val DEFAULT = Whisper

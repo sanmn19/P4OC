@@ -48,3 +48,10 @@
 -dontwarn com.google.errorprone.annotations.Immutable
 -dontwarn com.google.errorprone.annotations.RestrictedApi
 
+
+# Moonshine Voice JNI: native methods are resolved by class/method name.
+-keep class ai.moonshine.voice.** { *; }
+-dontwarn ai.moonshine.**
+
+# sherpa-onnx JNI entry points.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
