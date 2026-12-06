@@ -70,6 +70,7 @@ import dev.blazelight.p4oc.domain.model.SessionPresence
 import dev.blazelight.p4oc.domain.server.ServerRef
 import dev.blazelight.p4oc.domain.server.WorkspaceKey
 import dev.blazelight.p4oc.domain.workspace.ServerPath
+import dev.blazelight.p4oc.ui.components.ServerTag
 import dev.blazelight.p4oc.ui.components.TuiBackButton
 import dev.blazelight.p4oc.ui.components.session.SessionActionHandlers
 import dev.blazelight.p4oc.ui.components.session.SessionActionMenu
@@ -156,6 +157,7 @@ private data class HomeOverviewInput(
     val onWorkspaceClick: (WorkspaceSummary) -> Unit,
     val actions: HomeActions,
     val listState: LazyListState,
+    val serverNames: Map<String, String> = emptyMap(),
 )
 
 private data class WorkspaceDetailInput(
@@ -166,6 +168,7 @@ private data class WorkspaceDetailInput(
     val actions: HomeActions,
     val labels: WorkspaceLabelIndex,
     val onBack: () -> Unit,
+    val serverNames: Map<String, String> = emptyMap(),
 )
 
 @Composable
@@ -178,6 +181,10 @@ fun homeScreen(
     var selectedWorkspace by remember { mutableStateOf<WorkspaceSummary?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAllWorkspaces by rememberSaveable { mutableStateOf(false) }
+    // Saved-server names are the user-editable source of truth; live ServerRefs can predate a rename.
+    val serverNames = remember(summary.servers) {
+        summary.servers.associate { it.serverRef.endpointKey to it.displayName }
+    }
     val selected = selectedWorkspace?.let { picked ->
         // Follow live data (renames, new sessions) for the open detail view.
         summary.workspaces.firstOrNull { it.isSameWorkspace(picked) } ?: picked
@@ -203,6 +210,7 @@ fun homeScreen(
                     selectedWorkspace = null
                     actions.onWorkspaceDetailChanged(StartWorkSelection.NeedsSelection)
                 },
+                serverNames = serverNames,
             ),
             modifier = modifier,
         )
@@ -223,6 +231,7 @@ fun homeScreen(
                 },
                 actions = actions,
                 listState = rememberLazyListState(),
+                serverNames = serverNames,
             ),
             modifier = modifier,
         )
@@ -347,6 +356,8 @@ private val HomeSessions: LazyListScope.(
             item(key = "${session.serverRef.endpointKey}:${session.sessionId.value}") {
                 sessionRow(
                     session = session,
+                    serverName = input.serverNames[session.serverRef.endpointKey]
+                        ?: session.serverRef.displayName,
                     workspaceName = input.summary.labels.primaryFor(session.serverRef, session.groupKey),
                     sessionActions = input.actions.sessionActions,
                     onResume = { input.actions.onResumeSession(session) },
@@ -367,6 +378,8 @@ private val HomeSessions: LazyListScope.(
                     item(key = "${child.serverRef.endpointKey}:${child.sessionId.value}") {
                         sessionRow(
                             session = child,
+                            serverName = input.serverNames[child.serverRef.endpointKey]
+                                ?: child.serverRef.displayName,
                             workspaceName = input.summary.labels.primaryFor(child.serverRef, child.groupKey),
                             sessionActions = input.actions.sessionActions,
                             onResume = { input.actions.onResumeSession(child) },
@@ -748,6 +761,7 @@ private fun WorkspaceSummary.pathText(): String = label?.path ?: workspaceKey.de
 @Suppress("LongMethod", "LongParameterList")
 private fun sessionRow(
     session: SessionPreview,
+    serverName: String,
     workspaceName: String?,
     sessionActions: HomeSessionActions?,
     onResume: () -> Unit,
@@ -792,6 +806,12 @@ private fun sessionRow(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        ServerTag(
+                            name = serverName,
+                            modifier = Modifier.testTag(
+                                "home_server_tag_${session.serverRef.endpointKey}",
+                            ),
+                        )
                         Text(
                             "● ${session.status.label()}",
                             style = MaterialTheme.typography.labelSmall,
@@ -894,7 +914,13 @@ private fun workspaceDetail(
             contentPadding = PaddingValues(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            item { workspaceDetailCard(workspace) }
+            item {
+                workspaceDetailCard(
+                    workspace = workspace,
+                    serverName = input.serverNames[workspace.serverRef.endpointKey]
+                        ?: workspace.serverRef.displayName,
+                )
+            }
             item { sectionLabel("Open work") }
             workspaceOpenWork(input)
             item {
@@ -975,8 +1001,11 @@ private fun workspaceDetailHeader(input: WorkspaceDetailInput) {
 }
 
 @Composable
-private fun workspaceDetailCard(workspace: WorkspaceSummary) {
+private fun workspaceDetailCard(workspace: WorkspaceSummary, serverName: String) {
     val theme = LocalOpenCodeTheme.current
+    val serverRef = remember(workspace.serverRef.endpointKey, serverName) {
+        ServerRef.fromEndpointKey(workspace.serverRef.endpointKey, serverName)
+    }
     Surface(shape = RectangleShape, color = theme.backgroundElement, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Row(
@@ -985,7 +1014,7 @@ private fun workspaceDetailCard(workspace: WorkspaceSummary) {
             ) {
                 projectPill(workspace)
                 Text(
-                    "${workspace.serverRef.badgeLabel} · ${workspace.serverRef.displayName}",
+                    "${serverRef.badgeLabel} · ${serverRef.displayName}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = theme.textMuted,
                     maxLines = 1,
@@ -1067,6 +1096,8 @@ private fun LazyListScope.workspaceSessions(input: WorkspaceDetailInput) {
         items(input.sessions, key = { it.sessionId.value }) { session ->
             workspaceSessionRow(
                 session = session,
+                serverName = input.serverNames[session.serverRef.endpointKey]
+                    ?: session.serverRef.displayName,
                 workspaceName = input.labels.primaryFor(session.serverRef, session.workspaceKey),
                 sessionActions = input.actions.sessionActions,
             ) { input.actions.onResumeSession(session) }
@@ -1077,6 +1108,7 @@ private fun LazyListScope.workspaceSessions(input: WorkspaceDetailInput) {
 @Composable
 private fun workspaceSessionRow(
     session: SessionPreview,
+    serverName: String,
     workspaceName: String?,
     sessionActions: HomeSessionActions?,
     onResume: () -> Unit,
@@ -1102,12 +1134,23 @@ private fun workspaceSessionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    "${session.status.label()} · ${recency(session.updatedAt)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = theme.textMuted,
-                    maxLines = 1,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ServerTag(
+                        name = serverName,
+                        modifier = Modifier.testTag(
+                            "home_server_tag_${session.serverRef.endpointKey}",
+                        ),
+                    )
+                    Text(
+                        "${session.status.label()} · ${recency(session.updatedAt)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = theme.textMuted,
+                        maxLines = 1,
+                    )
+                }
             }
             SessionWorkspaceLabel(session, workspaceName, null)
         }

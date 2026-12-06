@@ -113,8 +113,41 @@ class SettingsViewModelRegistryTest {
         coVerify(exactly = 0) { settings.clearLastConnection() }
     }
 
+    @Test
+    fun renameServerUpdatesOnlyTheScopedEndpointWithATrimmedName() = runTest(dispatcher) {
+        val server = ServerRef.fromEndpoint("https://alpha.example.com")
+        val generation = ServerGeneration(1)
+        val registry = mockk<ServerConnectionRegistry>(relaxed = true)
+        val settings = settingsDataStore()
+        val viewModel = SettingsViewModel(
+            settings,
+            registry,
+            SettingsConnectionContext.Tab(owner(server, generation)),
+        )
+
+        viewModel.renameServer("  Studio Mac  ")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            settings.renameSavedServer(server.endpointKey, "Studio Mac")
+        }
+    }
+
+    @Test
+    fun globalSettingsCannotRenameAnUnknownServer() = runTest(dispatcher) {
+        val registry = mockk<ServerConnectionRegistry>(relaxed = true)
+        val settings = settingsDataStore()
+        val viewModel = SettingsViewModel(settings, registry, SettingsConnectionContext.Global)
+
+        viewModel.renameServer("Studio Mac")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { settings.renameSavedServer(any(), any()) }
+    }
+
     private fun settingsDataStore(): SettingsDataStore = mockk(relaxUnitFun = true) {
         every { connectionSettings } returns flowOf(ConnectionSettings())
+        every { savedServers } returns flowOf(emptyList())
         every { serverUrl } returns flowOf("http://localhost:4096")
         every { isLocalServer } returns flowOf(true)
         every { themeMode } returns flowOf("system")
