@@ -256,10 +256,7 @@ fun ChatScreen(
     }
     val moonshineModelStore: dev.blazelight.p4oc.core.voice.MoonshineModelStore = koinInject()
     val moonshineController = remember {
-        dev.blazelight.p4oc.core.voice.MoonshineVoiceController(
-            context.applicationContext,
-            moonshineModelStore,
-        )
+        dev.blazelight.p4oc.core.voice.MoonshineVoiceController(moonshineModelStore)
     }
     val voiceController: dev.blazelight.p4oc.core.voice.VoiceController =
         when (voiceAssistant) {

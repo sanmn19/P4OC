@@ -38,7 +38,7 @@ class GlobalVoiceController(
         val workspace: dev.blazelight.p4oc.domain.workspace.Workspace? = null,
     )
 
-    enum class Phase { Off, Listening, Confirming, Working, Speaking }
+    enum class Phase { Off, Listening, Capturing, Confirming, Working, Speaking }
 
     data class State(
         val active: Boolean = false,
@@ -73,9 +73,13 @@ class GlobalVoiceController(
     private var pending: (suspend () -> Boolean)? = null
     private var pendingQuestion: String? = null
     private var lastChoices: List<ChatChoice> = emptyList()
+    private var awaitingCommand = false
+    private var wakeCued = false
 
     fun start() {
         if (_state.value.active) return
+        awaitingCommand = false
+        wakeCued = false
         _state.value = State(active = true, phase = Phase.Listening)
         listen()
         levelJob = scope.launch {
@@ -84,6 +88,8 @@ class GlobalVoiceController(
     }
 
     fun stop() {
+        awaitingCommand = false
+        wakeCued = false
         levelJob?.cancel()
         levelJob = null
         runCatching { stt.cancel() }
@@ -93,13 +99,26 @@ class GlobalVoiceController(
 
     private fun listen(phase: Phase = Phase.Listening) {
         _state.value = _state.value.copy(phase = phase, heard = null)
-        stt.start(onText = { }, onUtterance = { text, _ -> onUtterance(text) })
+        wakeCued = false
+        stt.start(
+            onText = { text -> onPartial(text) },
+            onUtterance = { text, _ -> onUtterance(text) },
+        )
+    }
+
+    /** Partial text lets the banner turn red the moment the wake word is heard. */
+    private fun onPartial(text: String) {
+        if (!_state.value.active || _state.value.phase != Phase.Listening) return
+        if (wakeCued || !WakeWordMatcher.contains(text)) return
+        wakeCued = true
+        cue.captured()
+        _state.value = _state.value.copy(phase = Phase.Capturing, heard = text)
     }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod")
     private fun onUtterance(text: String) {
         val phase = _state.value.phase
-        if (phase != Phase.Listening && phase != Phase.Confirming) return
+        if (phase != Phase.Listening && phase != Phase.Confirming && phase != Phase.Capturing) return
         _state.value = _state.value.copy(heard = text)
         // While a question is pending a bare "yes" / "no" is enough; no second wake word.
         if (phase == Phase.Confirming) {
@@ -116,9 +135,25 @@ class GlobalVoiceController(
                 return
             }
         }
-        val command = GlobalVoiceCommandParser.parse(text)
-        if (command is GlobalVoiceCommand.Ignored) return
-        cue.captured()
+        val hasWake = WakeWordMatcher.contains(text)
+        if (!hasWake && !awaitingCommand) return
+        if (hasWake) {
+            if (!wakeCued) cue.captured()
+            wakeCued = true
+            _state.value = _state.value.copy(phase = Phase.Capturing)
+        }
+        val command = if (!hasWake && awaitingCommand) {
+            GlobalVoiceCommandParser.parse("opencode $text")
+        } else {
+            GlobalVoiceCommandParser.parse(text)
+        }
+        if (command is GlobalVoiceCommand.Ignored) {
+            // "opencode" alone makes the next utterance the request; keep the red capture state.
+            awaitingCommand = hasWake
+            return
+        }
+        awaitingCommand = false
+        wakeCued = false
         stt.stop { }
         when (command) {
             is GlobalVoiceCommand.Confirm -> confirm()
