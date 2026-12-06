@@ -12,9 +12,11 @@ class GlobalVoiceControllerTest {
     private class FakeStt : VoiceController {
         override val state = MutableStateFlow(VoiceInputState())
         var utterance: ((String) -> Unit)? = null
+        var text: ((String) -> Unit)? = null
         var listening = false
         override fun start(onText: (String) -> Unit, onUtterance: (text: String, samples: FloatArray) -> Unit) {
             listening = true
+            text = onText
             utterance = { onUtterance(it, FloatArray(16000)) }
         }
         override fun stop(onText: (String) -> Unit) { listening = false }
@@ -134,5 +136,30 @@ class GlobalVoiceControllerTest {
 
         assertEquals(listOf("ses_2"), actions.opened)
         assertFalse(controller.state.value.active)
+    }
+
+    @Test
+    fun `wake partial turns red and cues exactly once`() = runTest {
+        val stt = FakeStt()
+        val actions = FakeActions()
+        val cue = object : VoiceCue {
+            var captured = 0
+            override fun captured() { captured++ }
+            override fun sent() = Unit
+            override fun dismissed() = Unit
+        }
+        val controller = GlobalVoiceController(this, stt, FakeTts(), cue, actions)
+
+        controller.start()
+        advanceUntilIdle()
+        stt.text!!.invoke("opencode")
+        advanceUntilIdle()
+        assertEquals(GlobalVoiceController.Phase.Capturing, controller.state.value.phase)
+        assertEquals(1, cue.captured)
+
+        stt.text!!.invoke("opencode find chats")
+        advanceUntilIdle()
+        assertEquals(1, cue.captured)
+        controller.stop()
     }
 }
