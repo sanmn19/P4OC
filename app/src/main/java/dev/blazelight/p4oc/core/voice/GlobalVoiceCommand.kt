@@ -18,10 +18,6 @@ sealed interface GlobalVoiceCommand {
 }
 
 object GlobalVoiceCommandParser {
-    private val WAKE_WORD = Regex(
-        """(?:hey\s+|ok\s+|okay\s+)?open[\s-]?cod(?:e|es|ed)?\b[\s,.:;!?-]*""",
-        RegexOption.IGNORE_CASE,
-    )
     private val FIND = Regex(
         "^(?:find|look\\s*up|search|show)\\s+(?:chats?|sessions?)?\\s*(?:for|about|with|in)?\\s*(.+)$",
         RegexOption.IGNORE_CASE,
@@ -38,8 +34,8 @@ object GlobalVoiceCommandParser {
     /** Parses an utterance heard on Home; the wake word may appear anywhere. */
     @Suppress("ReturnCount")
     fun parse(transcript: String): GlobalVoiceCommand {
-        val match = WAKE_WORD.findAll(transcript).lastOrNull() ?: return GlobalVoiceCommand.Ignored
-        val rest = transcript.substring(match.range.last + 1).trim()
+        val match = WakeWordMatcher.findLast(transcript) ?: return GlobalVoiceCommand.Ignored
+        val rest = transcript.substring(match.endIndex).trim()
         if (rest.isEmpty()) return GlobalVoiceCommand.Ignored
         if (CONFIRM.matches(rest)) return GlobalVoiceCommand.Confirm
         if (CANCEL.matches(rest)) return GlobalVoiceCommand.Cancel

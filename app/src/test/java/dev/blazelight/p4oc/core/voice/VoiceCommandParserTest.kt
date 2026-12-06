@@ -36,6 +36,18 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun `recognition slip and code is accepted as the wake word`() {
+        assertEquals(
+            VoiceCommand.Side("find chats link tab"),
+            VoiceCommandParser.parse("and code find chats link tab"),
+        )
+        assertEquals(
+            VoiceCommand.Side("what is the build status"),
+            VoiceCommandParser.parse("Opten code what is the build status"),
+        )
+    }
+
+    @Test
     fun `main thread prefix targets the open chat`() {
         assertEquals(
             VoiceCommand.Main("add a test for the parser"),

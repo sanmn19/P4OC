@@ -55,6 +55,15 @@ class GlobalVoiceController(
         const val SPEAK_POLL_MS = 150L
         const val MAX_SPEAK_WAIT_MS = 90_000L
         const val MAX_CHOICES = 5
+
+        /** Speech recognisers often spell out a bare number. */
+        val SPOKEN_NUMBERS = mapOf(
+            "one" to 1, "first" to 1,
+            "two" to 2, "second" to 2,
+            "three" to 3, "third" to 3,
+            "four" to 4, "fourth" to 4,
+            "five" to 5, "fifth" to 5,
+        )
     }
 
     private val _state = MutableStateFlow(State())
@@ -231,7 +240,7 @@ class GlobalVoiceController(
     private fun resolve(target: String): ChatChoice? {
         val text = target.trim()
         if (text.isEmpty()) return lastChoices.singleOrNull()
-        val index = text.toIntOrNull()
+        val index = text.toIntOrNull() ?: SPOKEN_NUMBERS[text.lowercase()]
         if (index != null) return lastChoices.getOrNull(index - 1)
         return lastChoices.firstOrNull { it.title.equals(text, ignoreCase = true) }
             ?: lastChoices.firstOrNull { it.title.contains(text, ignoreCase = true) }

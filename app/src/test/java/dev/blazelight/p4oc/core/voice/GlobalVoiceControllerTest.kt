@@ -69,7 +69,7 @@ class GlobalVoiceControllerTest {
         assertEquals(listOf("parser"), actions.finds)
         assertTrue(tts.spoken.single().contains("Voice parser"))
 
-        stt.utterance!!.invoke("opencode open 1")
+        stt.utterance!!.invoke("opencode open one")
         advanceUntilIdle()
         assertEquals(GlobalVoiceController.Phase.Confirming, controller.state.value.phase)
         assertTrue(tts.spoken.last().contains("Open Voice parser"))

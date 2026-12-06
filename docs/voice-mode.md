@@ -19,11 +19,14 @@ dictation routing, or making an agent aware that it is being addressed by voice.
 
 - The wake word may appear **anywhere** in an utterance; everything before it is treated as
   background chatter and dropped. The **last** wake word wins.
-- Recognised spellings: `opencode`, `open code`, `open-code`, `opencodes`, `opencoded`, optionally
-  preceded by `hey` / `ok` / `okay`.
+- Recognition spellings are matched with a small edit budget, so `opencode`, `open code`,
+  `open-code`, `opten code`, `often code`, `open coat` and `and code` all wake it, optionally
+  preceded by `hey` / `ok` / `okay`. Ordinary phrases such as "open the file" or "code review" do
+  not.
 - A bare wake word followed by a pause makes the **next** utterance the request.
 - `main thread` must follow the wake word; anything else is a side-conversation request.
-- Utterances without the wake word are never sent.
+- Utterances without the wake word are never sent. The wake matcher lives in
+`core/voice/WakeWordMatcher.kt` and is shared by the Home and per-chat parsers.
 
 ## Home voice mode (whole app)
 
@@ -42,6 +45,13 @@ between them, then hands the microphone to the chat it opens.
 Chats are matched on loaded workspace owners; `open` routes to the session's own server and
 workspace, never the active tab. After opening a chat, [VoiceModeHandoff] asks that chat to start
 its own voice mode, so the conversation continues hands-free.
+
+### Recognition limits
+
+The bundled Sherpa streaming model is small and runs on the phone. In testing, clean speech, 20 dB
+signal-to-noise, and recordings attenuated by 30 dB were recognised, while one 10 dB-SNR clip lost
+only the wake word ("often called"). If a request is missed in a very noisy room, repeat it or move
+closer; the command text itself was still transcribed correctly in that case.
 
 ## Behaviour in the app
 

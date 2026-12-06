@@ -53,6 +53,22 @@ class GlobalVoiceCommandParserTest {
     }
 
     @Test
+    fun `recognition variants of the wake word are accepted`() {
+        listOf(
+            "opencode find chats link tap",
+            "Opten code find chats link tap",
+            "often code find chats link tap",
+            "and code find chats link tap",
+        ).forEach { transcript ->
+            assertEquals(
+                transcript,
+                GlobalVoiceCommand.FindChats("link tap"),
+                GlobalVoiceCommandParser.parse(transcript),
+            )
+        }
+    }
+
+    @Test
     fun `speech without the wake word is ignored`() {
         assertEquals(
             GlobalVoiceCommand.Ignored,

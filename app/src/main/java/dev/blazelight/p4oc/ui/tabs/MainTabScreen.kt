@@ -2312,14 +2312,16 @@ private fun findGlobalVoiceChats(
             val directory = workspaceSession.workspace.directory.orEmpty()
             val titleText = title.lowercase()
             val directoryText = directory.lowercase()
-            if (tokens.none { titleText.contains(it) || directoryText.contains(it) }) return@mapNotNull null
+            val matched = tokens.count { token ->
+                matchesSpokenToken(token, titleText) || matchesSpokenToken(token, directoryText)
+            }
+            if (matched == 0) return@mapNotNull null
             val score = if (needle.isNotEmpty() && titleText.contains(needle)) {
                 GLOBAL_VOICE_TITLE_EXACT_SCORE
             } else {
                 0
             }
-            val tokenScore = tokens.count { titleText.contains(it) } * GLOBAL_VOICE_TITLE_TOKEN_SCORE +
-                tokens.count { directoryText.contains(it) }
+            val tokenScore = matched * GLOBAL_VOICE_TITLE_TOKEN_SCORE
             ScoredChat(score + tokenScore, workspaceSession, owner)
         }
         .sortedWith(
@@ -2336,6 +2338,40 @@ private fun findGlobalVoiceChats(
                 workspace = chat.session.workspace,
             )
         }
+}
+
+/** `contains` plus a one-letter tolerance, because recognisers mix up "tap"/"tab" and similar. */
+private fun matchesSpokenToken(token: String, text: String): Boolean =
+    text.contains(token) || text.split(Regex("[^\\p{L}\\p{N}]+")).any { word ->
+        word.length > 2 && kotlin.math.abs(word.length - token.length) <= 1 &&
+            editDistanceAtMostOne(word, token)
+    }
+
+@Suppress("ReturnCount")
+private fun editDistanceAtMostOne(a: String, b: String): Boolean {
+    if (a == b) return true
+    if (kotlin.math.abs(a.length - b.length) > 1) return false
+    var i = 0
+    var j = 0
+    var edits = 0
+    while (i < a.length && j < b.length) {
+        if (a[i] == b[j]) {
+            i++
+            j++
+            continue
+        }
+        edits++
+        if (edits > 1) return false
+        if (a.length > b.length) {
+            i++
+        } else if (b.length > a.length) {
+            j++
+        } else {
+            i++
+            j++
+        }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1
 }
 
 private fun globalVoiceProjectLabel(workspace: Workspace): String =
