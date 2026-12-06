@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -115,6 +116,8 @@ data class HomeActions(
     val sessionActions: HomeSessionActions? = null,
     /** Workspace add/rename/remove; rows stay tap-only and add actions are hidden without a host. */
     val workspaceActions: HomeWorkspaceActions? = null,
+    /** Opens app-wide voice mode (find / open / fork chats by voice). */
+    val onVoiceMode: () -> Unit = {},
 )
 
 /**
@@ -525,6 +528,7 @@ private fun homeHeader(summary: HomeSummaryState, actions: HomeActions) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        homeHeaderIconButton(Icons.Default.Mic, "Voice mode", actions.onVoiceMode, "home_voice_mode")
         homeHeaderIconButton(Icons.Default.Refresh, "Refresh", actions.onRefresh, "home_refresh")
         homeHeaderIconButton(Icons.Default.Add, "Add server", actions.onManageServers, "home_add_server")
         homeHeaderIconButton(Icons.Default.Settings, "Settings", actions.onSettings, "home_settings")

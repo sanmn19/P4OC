@@ -305,6 +305,12 @@ Why: nullable workspace callbacks recreate the old “maybe there is context” 
 |-------|-----------|--------------|
 | Play Release | `/p:play-release [version]` | Full Play Store release prep: preflight checks, version bump, changelog, signed AAB/APK build, git tag |
 
+## Control surfaces
+
+| Surface | Reference | What it does |
+|---------|-----------|--------------|
+| Voice mode | `docs/voice-mode.md` | Hands-free control of OpenCode: Home mic (find/open/fork chats), per-chat wake word, side chat vs `main thread`, `clear`/`reset`, build/plan, model and effort changes, spoken summaries, voice isolation. Read the file before changing voice routing, wake-word parsing, or anything that should behave differently when the user is speaking. |
+
 ## Quick reference
 
 ```bash

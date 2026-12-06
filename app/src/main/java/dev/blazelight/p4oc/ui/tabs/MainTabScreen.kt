@@ -5,6 +5,10 @@
 
 package dev.blazelight.p4oc.ui.tabs
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -65,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalResources
@@ -79,6 +85,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -98,6 +106,12 @@ import dev.blazelight.p4oc.core.network.ServerConnectionRegistry
 import dev.blazelight.p4oc.core.network.safeApiCall
 import dev.blazelight.p4oc.core.network.toServerRef
 import dev.blazelight.p4oc.core.notification.NotificationRoute
+import dev.blazelight.p4oc.core.voice.GlobalVoiceController
+import dev.blazelight.p4oc.core.voice.SherpaModelStore
+import dev.blazelight.p4oc.core.voice.SherpaVoiceController
+import dev.blazelight.p4oc.core.voice.SystemTtsSpeaker
+import dev.blazelight.p4oc.core.voice.SystemVoiceCue
+import dev.blazelight.p4oc.core.voice.VoiceModeHandoff
 import dev.blazelight.p4oc.data.files.FileOperationResult
 import dev.blazelight.p4oc.data.remote.dto.CreatePtyRequest
 import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
@@ -130,6 +144,7 @@ import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.ProjectColors
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
+import dev.blazelight.p4oc.ui.voice.GlobalVoiceSheetContent
 import dev.blazelight.p4oc.ui.workspace.AddWorkspaceRequest
 import dev.blazelight.p4oc.ui.workspace.AddWorkspaceServerOption
 import dev.blazelight.p4oc.ui.workspace.LocalWorkspaceLabels
@@ -151,6 +166,9 @@ import org.koin.compose.koinInject
 private const val OPEN_LATEST_CHAT_ATTEMPTS = 10
 private const val OPEN_LATEST_CHAT_RETRY_MS = 300L
 private const val TAG = "MainTabScreen"
+private const val GLOBAL_VOICE_MAX_CHOICES = 5
+private const val GLOBAL_VOICE_TITLE_EXACT_SCORE = 100
+private const val GLOBAL_VOICE_TITLE_TOKEN_SCORE = 10
 
 private fun showMainTabMessage(scope: CoroutineScope, host: SnackbarHostState, message: String) {
     scope.launch {
@@ -195,6 +213,11 @@ private class StartWorkUiState {
 
     /** Servers where the user tapped "show more" past the first page of workspaces. */
     val pickerShowAllServers: SnapshotStateMap<String, Boolean> = mutableStateMapOf()
+}
+
+/** Hand-off point for Home's mic button; the voice host owns the controller and its dialog. */
+private class GlobalVoiceUiState {
+    var start: () -> Unit = {}
 }
 
 /** An Add workspace sheet opening; [fromPicker] continues the picker's pending action after adding. */
@@ -683,6 +706,8 @@ private data class MainTabContentParams(
     val workspaceLabels: WorkspaceLabelIndex,
     val workspaceHost: WorkspaceManagementHost,
     val homeWorkspaceActions: HomeWorkspaceActions,
+    /** Starts app-wide voice mode from Home. */
+    val onVoiceMode: () -> Unit = {},
 )
 
 /**
@@ -1382,6 +1407,8 @@ object MainTabScreen {
             )
         }
 
+        val globalVoiceUi = remember { GlobalVoiceUiState() }
+
         val params = MainTabContentParams(
             deps = deps,
             uiState = uiState,
@@ -1406,8 +1433,16 @@ object MainTabScreen {
             workspaceLabels = workspaceLabels,
             workspaceHost = workspaceHost,
             homeWorkspaceActions = homeWorkspaceActions,
+            onVoiceMode = { globalVoiceUi.start() },
         )
         mainTabScaffold(params, snackbarHostState, releasePageFocus, modifier)
+        globalVoiceHost(
+            ui = globalVoiceUi,
+            tabMaps = tabMaps,
+            tabManager = deps.tabManager,
+            scope = deps.coroutineScope,
+            snackbarHostState = snackbarHostState,
+        )
         startWorkSheets(params)
         addWorkspaceSheetHost(params)
     }
@@ -1581,6 +1616,7 @@ private fun mainTabHomeContent(
                 openStartWorkPicker(params.uiState)
             },
             onWorkspaceDetailChanged = { params.uiState.homeDetailSelection = it },
+            onVoiceMode = params.onVoiceMode,
             sessionActions = params.homeSessionActions,
             workspaceActions = params.homeWorkspaceActions,
         ),
@@ -2143,3 +2179,201 @@ private fun filesWorkspaceOption(
         )
     }
 }
+
+/**
+ * App-wide voice mode. The controller lives above the pager so a spoken "open <chat>" can hand the
+ * microphone to the chat screen that opens next; [VoiceModeHandoff] carries that intent across.
+ */
+@Composable
+@Suppress("LongMethod")
+private fun globalVoiceHost(
+    ui: GlobalVoiceUiState,
+    tabMaps: TabStateMaps,
+    tabManager: TabManager,
+    scope: CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+) {
+    val context = LocalContext.current
+    val sherpaModelStore: SherpaModelStore = koinInject()
+    val stt = remember { SherpaVoiceController(sherpaModelStore) }
+    val tts = remember { SystemTtsSpeaker(context.applicationContext) }
+    val cue = remember { SystemVoiceCue() }
+    val actions = remember(tabMaps, tabManager) { globalVoiceActions(tabMaps, tabManager) }
+    val controller = remember { GlobalVoiceController(scope, stt, tts, cue, actions) }
+    val state by controller.state.collectAsStateWithLifecycle()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            controller.start()
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.voice_mode_mic_permission))
+            }
+        }
+    }
+    ui.start = {
+        when {
+            !runCatching { sherpaModelStore.isReady() }.getOrDefault(false) -> scope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.voice_mode_needs_sherpa))
+            }
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED -> controller.start()
+            else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    DisposableEffect(controller) {
+        onDispose {
+            controller.stop()
+            tts.stop()
+            cue.release()
+            stt.release()
+        }
+    }
+    if (!state.active) return
+
+    Dialog(onDismissRequest = { controller.stop() }) {
+        Surface(color = LocalOpenCodeTheme.current.background) {
+            GlobalVoiceSheetContent(
+                state = state,
+                onPick = controller::pick,
+                onStop = { controller.stop() },
+            )
+        }
+    }
+}
+
+/** Chat discovery and routing for [globalVoiceHost]; every session stays on its own workspace. */
+private fun globalVoiceActions(
+    tabMaps: TabStateMaps,
+    tabManager: TabManager,
+): GlobalVoiceController.Actions = object : GlobalVoiceController.Actions {
+    override suspend fun findChats(query: String): List<GlobalVoiceController.ChatChoice> =
+        findGlobalVoiceChats(tabMaps, query)
+
+    override suspend fun openChat(choice: GlobalVoiceController.ChatChoice): Boolean {
+        val workspace = choice.workspace ?: return false
+        tabManager.focusOrOpenSessionTab(
+            serverRef = choice.serverRef ?: workspace.server,
+            workspaceKey = workspace.key,
+            sessionId = choice.sessionId,
+        )
+        VoiceModeHandoff.request(choice.sessionId)
+        return true
+    }
+
+    override suspend fun forkChat(choice: GlobalVoiceController.ChatChoice): Boolean {
+        val workspace = choice.workspace
+        val owner = workspace?.let { key ->
+            tabMaps.workspaceOwners.values.firstOrNull { candidate ->
+                candidate.workspace.server == key.server && candidate.workspace.key == key.key
+            }
+        }
+        val forked = if (workspace == null || owner == null) {
+            null
+        } else {
+            runCatching {
+                owner.sessionRepository.forkSession(
+                    dev.blazelight.p4oc.domain.session.SessionId(choice.sessionId),
+                )
+            }.getOrNull()
+        }
+        if (forked == null) return false
+        tabManager.focusOrOpenSessionTab(
+            serverRef = forked.workspace.server,
+            workspaceKey = forked.workspace.key,
+            sessionId = forked.id.value,
+        )
+        VoiceModeHandoff.request(forked.id.value)
+        return true
+    }
+}
+
+private data class ScoredChat(
+    val score: Int,
+    val session: dev.blazelight.p4oc.domain.session.WorkspaceSession,
+    val owner: WorkspaceRepositoryOwner,
+)
+
+private fun findGlobalVoiceChats(
+    tabMaps: TabStateMaps,
+    query: String,
+): List<GlobalVoiceController.ChatChoice> {
+    val needle = query.lowercase().trim()
+    val tokens = needle.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+    if (tokens.isEmpty()) return emptyList()
+    return tabMaps.workspaceOwners.values
+        .flatMap { owner ->
+            owner.sessionRepository.state.value.snapshot.sessions.values.map { owner to it }
+        }
+        .mapNotNull { (owner, workspaceSession) ->
+            val title = workspaceSession.session.title
+            val directory = workspaceSession.workspace.directory.orEmpty()
+            val titleText = title.lowercase()
+            val directoryText = directory.lowercase()
+            val matched = tokens.count { token ->
+                matchesSpokenToken(token, titleText) || matchesSpokenToken(token, directoryText)
+            }
+            if (matched == 0) return@mapNotNull null
+            val score = if (needle.isNotEmpty() && titleText.contains(needle)) {
+                GLOBAL_VOICE_TITLE_EXACT_SCORE
+            } else {
+                0
+            }
+            val tokenScore = matched * GLOBAL_VOICE_TITLE_TOKEN_SCORE
+            ScoredChat(score + tokenScore, workspaceSession, owner)
+        }
+        .sortedWith(
+            compareByDescending<ScoredChat> { it.score }
+                .thenByDescending { it.session.session.updatedAt },
+        )
+        .take(GLOBAL_VOICE_MAX_CHOICES)
+        .map { chat ->
+            GlobalVoiceController.ChatChoice(
+                sessionId = chat.session.session.id,
+                title = chat.session.session.title.ifBlank { "Untitled session" },
+                project = globalVoiceProjectLabel(chat.session.workspace),
+                serverRef = chat.owner.workspace.server,
+                workspace = chat.session.workspace,
+            )
+        }
+}
+
+/** `contains` plus a one-letter tolerance, because recognisers mix up "tap"/"tab" and similar. */
+private fun matchesSpokenToken(token: String, text: String): Boolean =
+    text.contains(token) || text.split(Regex("[^\\p{L}\\p{N}]+")).any { word ->
+        word.length > 2 && kotlin.math.abs(word.length - token.length) <= 1 &&
+            editDistanceAtMostOne(word, token)
+    }
+
+@Suppress("ReturnCount")
+private fun editDistanceAtMostOne(a: String, b: String): Boolean {
+    if (a == b) return true
+    if (kotlin.math.abs(a.length - b.length) > 1) return false
+    var i = 0
+    var j = 0
+    var edits = 0
+    while (i < a.length && j < b.length) {
+        if (a[i] == b[j]) {
+            i++
+            j++
+            continue
+        }
+        edits++
+        if (edits > 1) return false
+        if (a.length > b.length) {
+            i++
+        } else if (b.length > a.length) {
+            j++
+        } else {
+            i++
+            j++
+        }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1
+}
+
+private fun globalVoiceProjectLabel(workspace: Workspace): String =
+    workspace.directory?.trimEnd('/')?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        ?: workspace.server.displayName

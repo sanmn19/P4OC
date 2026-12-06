@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.blazelight.p4oc.R
@@ -256,6 +257,30 @@ private fun VoiceModelRow(
         }
     }
     HorizontalDivider(thickness = Sizing.dividerThickness, color = theme.borderSubtle)
+}
+
+/** One-line reminder of the commands; the full list lives in Settings -> Help. */
+@Suppress("FunctionNaming")
+@Composable
+private fun VoiceCommandsHint() {
+    val theme = LocalOpenCodeTheme.current
+    Column(
+        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        Text(
+            text = stringResource(R.string.voice_commands_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = theme.textMuted,
+        )
+        Text(
+            text = "\"opencode <question>\" asks in a side chat · \"opencode main thread\" writes here · " +
+                "\"opencode plan mode\" · \"opencode change model <name>\" · " +
+                "Home mic: \"opencode find chats <words>\" then \"opencode open 1\"",
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = theme.text,
+        )
+    }
 }
 
 @Suppress("FunctionNaming")

@@ -36,6 +36,18 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun `recognition slip and code is accepted as the wake word`() {
+        assertEquals(
+            VoiceCommand.Side("find chats link tab"),
+            VoiceCommandParser.parse("and code find chats link tab"),
+        )
+        assertEquals(
+            VoiceCommand.Side("what is the build status"),
+            VoiceCommandParser.parse("Opten code what is the build status"),
+        )
+    }
+
+    @Test
     fun `main thread prefix targets the open chat`() {
         assertEquals(
             VoiceCommand.Main("add a test for the parser"),
@@ -88,6 +100,32 @@ class VoiceCommandParserTest {
     @Test
     fun `main thread without a prompt is ignored`() {
         assertEquals(VoiceCommand.Ignored, VoiceCommandParser.parse("opencode main thread"))
+    }
+
+    @Test
+    fun `build and plan mode are control commands`() {
+        assertEquals(VoiceCommand.Control.Mode(plan = true), VoiceCommandParser.parse("opencode plan mode"))
+        assertEquals(VoiceCommand.Control.Mode(plan = false), VoiceCommandParser.parse("opencode build mode"))
+        assertEquals(VoiceCommand.Control.Mode(plan = false), VoiceCommandParser.parse("opencode code agent."))
+    }
+
+    @Test
+    fun `model changes name a model`() {
+        assertEquals(
+            VoiceCommand.Control.Model("sonnet"),
+            VoiceCommandParser.parse("opencode change model sonnet"),
+        )
+        assertEquals(
+            VoiceCommand.Control.Model("gpt"),
+            VoiceCommandParser.parse("opencode use model gpt"),
+        )
+    }
+
+    @Test
+    fun `effort levels map off to no effort`() {
+        assertEquals(VoiceCommand.Control.Effort("high"), VoiceCommandParser.parse("opencode effort high"))
+        assertEquals(VoiceCommand.Control.Effort("low"), VoiceCommandParser.parse("opencode set reasoning effort low"))
+        assertEquals(VoiceCommand.Control.Effort(null), VoiceCommandParser.parse("opencode effort off"))
     }
 
     @Test

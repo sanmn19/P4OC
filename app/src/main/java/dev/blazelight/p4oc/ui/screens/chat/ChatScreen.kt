@@ -296,6 +296,7 @@ fun ChatScreen(
         },
     )
     val voiceModeScope = rememberCoroutineScope()
+    val voiceCue = remember { dev.blazelight.p4oc.core.voice.SystemVoiceCue() }
     val voiceMode = remember(voiceModeScope) {
         dev.blazelight.p4oc.core.voice.VoiceModeController(
             scope = voiceModeScope,
@@ -306,10 +307,14 @@ fun ChatScreen(
                 override suspend fun askSideChat(prompt: String) = viewModel.askVoiceSideChat(prompt)
                 override suspend fun askMainChat(prompt: String) = viewModel.askVoiceMainChat(prompt)
                 override suspend fun resetSideChat() = viewModel.resetVoiceSideChat()
+                override suspend fun setPlanMode(plan: Boolean) = viewModel.setVoicePlanMode(plan)
+                override suspend fun setModel(query: String) = viewModel.setVoiceModel(query)
+                override suspend fun setEffort(level: String?) = viewModel.setVoiceEffort(level)
             },
             speakerGate = dev.blazelight.p4oc.core.voice.VoiceModeController.SpeakerGateCheck { samples ->
                 speakerGateCheck.isEnrolledSpeaker(samples)
             },
+            cue = voiceCue,
         )
     }
     val voiceModeState by voiceMode.state.collectAsStateWithLifecycle()
@@ -318,6 +323,7 @@ fun ChatScreen(
         onDispose {
             voiceMode.stop()
             ttsSpeaker.stop()
+            voiceCue.release()
             // Voice mode's fork is disposable; drop it instead of leaving it in the session tree.
             viewModel.releaseVoiceSideChatAsync()
             whisperController.release()
@@ -329,6 +335,27 @@ fun ChatScreen(
     ) { granted ->
         if (granted) {
             voiceController.start(onText = { viewModel.updateInput(it) })
+        }
+    }
+    val voiceModePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            voiceMode.start()
+        } else {
+            voiceModeNotice = context.getString(R.string.voice_mode_mic_permission)
+        }
+    }
+    val startVoiceMode: () -> Unit = {
+        val ready = runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        when {
+            !ready -> voiceModeNotice = context.getString(R.string.voice_mode_needs_sherpa)
+            granted -> voiceMode.start()
+            else -> voiceModePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
         }
     }
     val startVoice: () -> Unit = {
@@ -351,6 +378,19 @@ fun ChatScreen(
         ActivityResultContracts.PickMultipleVisualMedia(),
     ) { uris ->
         acceptPhoneSelection(uris)
+    }
+
+    // A spoken "open <chat>" on Home continues hands-free here instead of stopping at the tab switch.
+    val handoffSessionId by dev.blazelight.p4oc.core.voice.VoiceModeHandoff.requested
+        .collectAsStateWithLifecycle()
+    val currentStartVoiceMode by rememberUpdatedState(startVoiceMode)
+    LaunchedEffect(handoffSessionId, uiState.session?.id, isActiveTab) {
+        val sessionId = uiState.session?.id ?: return@LaunchedEffect
+        if (isActiveTab &&
+            dev.blazelight.p4oc.core.voice.VoiceModeHandoff.consume(sessionId)
+        ) {
+            currentStartVoiceMode()
+        }
     }
 
     // Notify parent when session is loaded
@@ -632,14 +672,7 @@ fun ChatScreen(
                 onMoveToBackground = onNavigateBack,
                 runningScriptCount = runningScripts.size,
                 onRunningScripts = { showRunningScripts = true },
-                onVoiceMode = {
-                    val ready = runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
-                    if (ready) {
-                        voiceMode.start()
-                    } else {
-                        voiceModeNotice = context.getString(R.string.voice_mode_needs_sherpa)
-                    }
-                },
+                onVoiceMode = startVoiceMode,
                 branchName = branchName,
                 todoCount = if (viewModel.supportsSessionTodos) {
                     uiState.todos.count { it.status == "in_progress" || it.status == "pending" }
