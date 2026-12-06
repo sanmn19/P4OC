@@ -107,6 +107,10 @@ fun SetupScreen(
                 setupHero()
                 Spacer(Modifier.height(Spacing.lg))
                 serverUrlField(uiState.remoteUrl, viewModel::setRemoteUrl)
+                serverNameField(
+                    value = uiState.serverNameCandidate.orEmpty(),
+                    onValueChange = viewModel::setServerName,
+                )
                 credentialsPanel(uiState, viewModel)
                 connectButton(uiState, viewModel::connectToRemote)
                 setupError(uiState.error)
@@ -198,6 +202,24 @@ private fun serverUrlField(value: String, onValueChange: (String) -> Unit) {
                 fontSize = TuiCodeFontSize.xl,
             )
         },
+    )
+}
+
+@Composable
+private fun serverNameField(value: String, onValueChange: (String) -> Unit) {
+    fieldLabel(
+        stringResource(R.string.setup_server_name_label),
+        stringResource(R.string.setup_field_optional),
+    )
+    Spacer(Modifier.height(Spacing.sm))
+    setupInputBox(
+        value = value,
+        onValueChange = onValueChange,
+        options = SetupFieldOptions(
+            placeholder = stringResource(R.string.setup_server_name_placeholder),
+            testTag = "setup_server_name_input",
+            contentDescription = stringResource(R.string.cd_server_name_field),
+        ),
     )
 }
 
