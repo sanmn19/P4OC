@@ -309,7 +309,7 @@ Why: nullable workspace callbacks recreate the old “maybe there is context” 
 
 | Surface | Reference | What it does |
 |---------|-----------|--------------|
-| Voice mode | `docs/voice-mode.md` | Hands-free control of OpenCode: wake word, side chat vs `main thread`, `clear`/`reset`, spoken summaries, voice isolation. Read the file before changing voice routing, wake-word parsing, or anything that should behave differently when the user is speaking. |
+| Voice mode | `docs/voice-mode.md` | Hands-free control of OpenCode: Home mic (find/open/fork chats), per-chat wake word, side chat vs `main thread`, `clear`/`reset`, build/plan, model and effort changes, spoken summaries, voice isolation. Read the file before changing voice routing, wake-word parsing, or anything that should behave differently when the user is speaking. |
 
 ## Quick reference
 

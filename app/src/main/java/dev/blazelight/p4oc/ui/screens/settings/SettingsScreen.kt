@@ -362,6 +362,9 @@ private fun VoiceCommandsReference() {
             R.string.voice_commands_side,
             R.string.voice_commands_main,
             R.string.voice_commands_reset,
+            R.string.voice_commands_mode,
+            R.string.voice_commands_model,
+            R.string.voice_commands_effort,
         ).forEach { line ->
             Text(
                 text = "• " + stringResource(line),
@@ -379,6 +382,39 @@ private fun VoiceCommandsReference() {
             style = MaterialTheme.typography.bodySmall,
             color = theme.textMuted,
         )
+        HomeVoiceCommandsReference()
+    }
+}
+
+/** Home's app-wide voice mode, kept separate so the chat command list stays short. */
+@Suppress("FunctionNaming")
+@Composable
+private fun HomeVoiceCommandsReference() {
+    val theme = LocalOpenCodeTheme.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            text = stringResource(R.string.voice_commands_home_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = theme.text,
+            modifier = Modifier.padding(top = Spacing.xs),
+        )
+        Text(
+            text = stringResource(R.string.voice_commands_home_intro),
+            style = MaterialTheme.typography.bodySmall,
+            color = theme.textMuted,
+        )
+        listOf(
+            R.string.voice_commands_home_find,
+            R.string.voice_commands_home_open,
+            R.string.voice_commands_home_fork,
+            R.string.voice_commands_home_confirm,
+        ).forEach { line ->
+            Text(
+                text = "• " + stringResource(line),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = theme.text,
+            )
+        }
     }
 }
 

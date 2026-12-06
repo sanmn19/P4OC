@@ -91,6 +91,32 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun `build and plan mode are control commands`() {
+        assertEquals(VoiceCommand.Control.Mode(plan = true), VoiceCommandParser.parse("opencode plan mode"))
+        assertEquals(VoiceCommand.Control.Mode(plan = false), VoiceCommandParser.parse("opencode build mode"))
+        assertEquals(VoiceCommand.Control.Mode(plan = false), VoiceCommandParser.parse("opencode code agent."))
+    }
+
+    @Test
+    fun `model changes name a model`() {
+        assertEquals(
+            VoiceCommand.Control.Model("sonnet"),
+            VoiceCommandParser.parse("opencode change model sonnet"),
+        )
+        assertEquals(
+            VoiceCommand.Control.Model("gpt"),
+            VoiceCommandParser.parse("opencode use model gpt"),
+        )
+    }
+
+    @Test
+    fun `effort levels map off to no effort`() {
+        assertEquals(VoiceCommand.Control.Effort("high"), VoiceCommandParser.parse("opencode effort high"))
+        assertEquals(VoiceCommand.Control.Effort("low"), VoiceCommandParser.parse("opencode set reasoning effort low"))
+        assertEquals(VoiceCommand.Control.Effort(null), VoiceCommandParser.parse("opencode effort off"))
+    }
+
+    @Test
     fun `wake word detection is separate from parsing`() {
         assertTrue(VoiceCommandParser.hasWakeWord("opencode"))
         assertTrue(VoiceCommandParser.hasWakeWord("Hey open-code, run tests"))

@@ -274,8 +274,9 @@ private fun VoiceCommandsHint() {
             color = theme.textMuted,
         )
         Text(
-            text = "\"opencode <question>\" asks in a side chat · \"opencode main thread <question>\" writes here · " +
-                "\"opencode clear\" resets the side chat",
+            text = "\"opencode <question>\" asks in a side chat · \"opencode main thread\" writes here · " +
+                "\"opencode plan mode\" · \"opencode change model <name>\" · " +
+                "Home mic: \"opencode find chats <words>\" then \"opencode open 1\"",
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = theme.text,
         )

@@ -1,6 +1,7 @@
 # Voice mode: controlling OpenCode by voice
 
-Hands-free control surface of the app. Read this file when a task involves voice mode, wake words,
+Hands-free control surface of the app: a Home-level mode for finding and switching chats, and a
+per-chat mode for talking to the agent. Read this file when a task involves voice mode, wake words,
 dictation routing, or making an agent aware that it is being addressed by voice.
 
 ## Commands the user can say
@@ -10,6 +11,9 @@ dictation routing, or making an agent aware that it is being addressed by voice.
 | `opencode <question>` | Asks in a **side conversation**, forked from the open chat. The open chat's context is not extended. |
 | `opencode main thread <question>` | Sends the question **into the open chat**; the answer is recorded there. |
 | `opencode clear` / `opencode reset` | Drops the side conversation and starts a fresh one. |
+| `opencode build mode` / `opencode plan mode` | Switches the agent without adding to the conversation. |
+| `opencode change model <name>` | Picks a model from any connected provider. |
+| `opencode effort low\|medium\|high\|off` | Sets the model's reasoning effort. |
 
 ## Routing rules
 
@@ -20,6 +24,24 @@ dictation routing, or making an agent aware that it is being addressed by voice.
 - A bare wake word followed by a pause makes the **next** utterance the request.
 - `main thread` must follow the wake word; anything else is a side-conversation request.
 - Utterances without the wake word are never sent.
+
+## Home voice mode (whole app)
+
+The microphone icon in Home's header starts app-wide voice mode. It finds chats and switches
+between them, then hands the microphone to the chat it opens.
+
+| Spoken | Effect |
+|--------|--------|
+| `opencode find chats <words>` | Matches session titles and project directories; reads up to 5 results. |
+| `opencode open <number or title>` | Asks "Open <chat> in <project>?" and waits for confirmation. |
+| `opencode switch to <number or title>` | Same as open: switches the active chat after confirmation. |
+| `opencode fork <number or title>` | Asks "Fork <chat>?"; the fork opens in its own tab. |
+| `yes` / `confirm` / `do it` | Confirms the pending open or fork (no wake word needed). |
+| `no` / `cancel` | Drops the pending action. |
+
+Chats are matched on loaded workspace owners; `open` routes to the session's own server and
+workspace, never the active tab. After opening a chat, [VoiceModeHandoff] asks that chat to start
+its own voice mode, so the conversation continues hands-free.
 
 ## Behaviour in the app
 
@@ -43,6 +65,9 @@ dictation routing, or making an agent aware that it is being addressed by voice.
 | Utterance end detection | `core/voice/UtteranceSilence.kt` |
 | Speaker isolation | `core/voice/SpeakerEmbedder.kt`, `VoiceEnroller.kt` |
 | Banner UI | `ui/screens/chat/VoiceModeHeader.kt` |
+| Home voice mode | `ui/tabs/MainTabScreen.kt` (`globalVoiceHost`), `core/voice/GlobalVoiceController.kt`, `core/voice/GlobalVoiceCommand.kt` |
+| Chat hand-off | `core/voice/VoiceModeHandoff.kt` |
+| Earcons | `core/voice/VoiceCue.kt` |
 | User-facing command list | `res/values/strings.xml` (`voice_commands_*`), Settings → Help |
 
 ## When responding to a voice request

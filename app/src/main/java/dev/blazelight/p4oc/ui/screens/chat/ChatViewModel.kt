@@ -20,11 +20,13 @@ import dev.blazelight.p4oc.data.media.WorkspaceChatMediaLoader
 import dev.blazelight.p4oc.data.remote.dto.ExecuteCommandRequest
 import dev.blazelight.p4oc.data.remote.dto.ForkSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.InitSessionRequest
+import dev.blazelight.p4oc.data.remote.dto.ModelInput
 import dev.blazelight.p4oc.data.remote.dto.PartInputDto
 import dev.blazelight.p4oc.data.remote.dto.PermissionResponseRequest
 import dev.blazelight.p4oc.data.remote.dto.QuestionReplyRequest
 import dev.blazelight.p4oc.data.remote.dto.RevertSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.SendMessageRequest
+import dev.blazelight.p4oc.data.remote.dto.reasoningEfforts
 import dev.blazelight.p4oc.data.remote.mapper.CommandMapper
 import dev.blazelight.p4oc.data.remote.mapper.SessionMapper
 import dev.blazelight.p4oc.data.remote.mapper.TodoMapper
@@ -181,6 +183,58 @@ class ChatViewModel constructor(
     }.getOrElse { error ->
         AppLog.w(TAG, "Could not fork the voice side chat: ${error.javaClass.simpleName}")
         false
+    }
+
+    /** Switches between the build and plan agents; returns what to say back. */
+    suspend fun setVoicePlanMode(plan: Boolean): String {
+        val agent = if (plan) PLAN_AGENT else BUILD_AGENT
+        val available = modelAgentManager.availableAgents.value.any { it.name == agent }
+        return when {
+            !available -> "No $agent agent is available here."
+            else -> {
+                modelAgentManager.selectAgent(agent)
+                if (plan) "Plan mode." else "Build mode."
+            }
+        }
+    }
+
+    /** Selects a model by spoken name across every provider of this server. */
+    suspend fun setVoiceModel(query: String): String? {
+        val normalized = query.lowercase().trim()
+        val tokens = normalized.split(Regex("\\s+")).filter(String::isNotBlank)
+        val match = tokens.takeIf(List<String>::isNotEmpty)?.let { words ->
+            val candidates = modelAgentManager.availableModels.value.filter { (providerID, model) ->
+                val haystack = "$providerID ${model.id} ${model.name}".lowercase()
+                words.all(haystack::contains)
+            }
+            candidates.firstOrNull { (_, model) ->
+                model.id.equals(normalized, ignoreCase = true) ||
+                    model.name.equals(normalized, ignoreCase = true)
+            } ?: candidates.minByOrNull { (_, model) -> model.name.length }
+        } ?: return null
+        modelAgentManager.selectModel(
+            ModelInput(providerID = match.first, modelID = match.second.id),
+        )
+        return "Using ${match.second.name}."
+    }
+
+    /** Sets reasoning effort; null turns it off. */
+    suspend fun setVoiceEffort(level: String?): String? {
+        val selected = modelAgentManager.selectedModel.value
+        val model = selected?.let { input ->
+            modelAgentManager.availableModels.value
+                .firstOrNull { (providerID, dto) ->
+                    providerID == input.providerID && dto.id == input.modelID
+                }
+                ?.second
+        }
+        val supported = model?.reasoningEfforts().orEmpty()
+        return if (level != null && level !in supported) {
+            "This model has no $level effort."
+        } else {
+            modelAgentManager.selectReasoningEffort(level)
+            if (level == null) "Reasoning effort off." else "Reasoning effort $level."
+        }
     }
 
     suspend fun resetVoiceSideChat() {
@@ -503,6 +557,8 @@ class ChatViewModel constructor(
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
         private const val VOICE_LOG_ID_SUFFIX = 6
+        private const val PLAN_AGENT = "plan"
+        private const val BUILD_AGENT = "build"
         private const val VOICE_IDLE_POLL_MS = 700L
         private const val VOICE_IDLE_POLL_ATTEMPTS = 180
         private const val VOICE_REPLY_POLL_MS = 400L

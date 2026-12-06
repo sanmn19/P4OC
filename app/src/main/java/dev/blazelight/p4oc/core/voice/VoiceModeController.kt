@@ -23,6 +23,8 @@ class VoiceModeController(
     private val actions: Actions,
     /** Decides whether an utterance belongs to the enrolled speaker. Null = no isolation. */
     private val speakerGate: SpeakerGateCheck? = null,
+    /** Earcons for capture / send / dropped. */
+    private val cue: VoiceCue = VoiceCue.None,
 ) {
     fun interface SpeakerGateCheck {
         fun isEnrolledSpeaker(samples: FloatArray): Boolean
@@ -36,6 +38,15 @@ class VoiceModeController(
 
         /** Sends [prompt] to the open chat and returns its reply text. */
         suspend fun askMainChat(prompt: String): String?
+
+        /** Switches the chat between build and plan agents. */
+        suspend fun setPlanMode(plan: Boolean): String?
+
+        /** Selects a model by spoken name across all providers; null when nothing matched. */
+        suspend fun setModel(query: String): String?
+
+        /** Sets the reasoning effort (null turns it off). */
+        suspend fun setEffort(level: String?): String?
 
         /** Drops the side conversation so the next question starts fresh. */
         suspend fun resetSideChat()
@@ -57,6 +68,9 @@ class VoiceModeController(
         const val TAG = "VoiceMode"
         const val SPEAK_POLL_MS = 150L
         const val MAX_SPEAK_WAIT_MS = 120_000L
+        const val VOICE_PREFIX =
+            "[voice mode: active — dictated speech; correct obvious recognition slips when " +
+                "interpreting, and answer briefly]\n\n"
     }
 
     private val _state = MutableStateFlow(State())
@@ -99,9 +113,32 @@ class VoiceModeController(
         _state.value = State()
     }
 
+    /** Adds the voice-mode marker so the agent knows the text is dictated and may contain slips. */
+    private fun VoiceCommand.spoken(): String = VOICE_PREFIX + prompt
+
     private fun listen() {
         _state.value = _state.value.copy(phase = Phase.Listening, message = null)
         stt.start(onText = { }, onUtterance = { text, samples -> onUtterance(text, samples) })
+    }
+
+    private fun runControl(command: VoiceCommand.Control) {
+        stt.stop { }
+        scope.launch {
+            _state.value = _state.value.copy(phase = Phase.Thinking)
+            val confirmation = when (command) {
+                is VoiceCommand.Control.Mode ->
+                    actions.setPlanMode(command.plan)
+                is VoiceCommand.Control.Model ->
+                    actions.setModel(command.query)
+                is VoiceCommand.Control.Effort ->
+                    actions.setEffort(command.level)
+            } ?: "I could not do that."
+            _state.value = _state.value.copy(phase = Phase.Speaking, lastReply = confirmation)
+            cue.sent()
+            tts.speak(confirmation)
+            awaitSpeechEnd()
+            if (_state.value.active) listen()
+        }
     }
 
     @Suppress("ReturnCount")
@@ -114,6 +151,7 @@ class VoiceModeController(
             dev.blazelight.p4oc.core.notification.NotificationDiagnostics.record(
                 "voice mode ignored a different speaker"
             )
+            cue.dismissed()
             _state.value = _state.value.copy(lastHeard = "ignored another speaker")
             return
         }
@@ -124,25 +162,30 @@ class VoiceModeController(
             val prompt = text.trim()
             if (prompt.isNotEmpty()) {
                 _state.value = _state.value.copy(phase = Phase.Capturing)
-                runCommand { actions.askSideChat(prompt) }
+                runCommand { actions.askSideChat(VoiceCommand.Side(prompt).spoken()) }
                 return
             }
         }
         val command = VoiceCommandParser.parse(text)
         if (command is VoiceCommand.Ignored) {
             awaitingPrompt = VoiceCommandParser.hasWakeWord(text)
-            if (awaitingPrompt) _state.value = _state.value.copy(phase = Phase.Capturing)
+            if (awaitingPrompt) {
+                cue.captured()
+                _state.value = _state.value.copy(phase = Phase.Capturing)
+            }
             return
         }
         awaitingPrompt = false
+        cue.captured()
         _state.value = _state.value.copy(phase = Phase.Capturing)
         when (command) {
             is VoiceCommand.Reset -> runCommand {
                 actions.resetSideChat()
                 "Side conversation cleared."
             }
-            is VoiceCommand.Side -> runCommand { actions.askSideChat(command.prompt) }
-            is VoiceCommand.Main -> runCommand { actions.askMainChat(command.prompt) }
+            is VoiceCommand.Side -> runCommand { actions.askSideChat(command.spoken()) }
+            is VoiceCommand.Main -> runCommand { actions.askMainChat(command.spoken()) }
+            is VoiceCommand.Control -> runControl(command)
         }
     }
 
@@ -156,6 +199,7 @@ class VoiceModeController(
                 AppLog.w(TAG, "Voice command failed: ${error.javaClass.simpleName}")
                 null
             }
+            cue.sent()
             _state.value = _state.value.copy(phase = Phase.Thinking)
             val summary = SpeechSummary.summarize(reply)
             if (summary.isNotBlank()) {
