@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.blazelight.p4oc.R
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
+import dev.blazelight.p4oc.core.voice.MoonshineModelStore
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
 import dev.blazelight.p4oc.core.voice.SpeakerModelStore
 import dev.blazelight.p4oc.core.voice.VoiceAssistant
@@ -55,6 +56,7 @@ fun VoiceSettingsScreen(
     val states by viewModel.modelStates.collectAsStateWithLifecycle()
     val assistant by viewModel.assistant.collectAsStateWithLifecycle()
     val sherpaState by viewModel.sherpaState.collectAsStateWithLifecycle()
+    val moonshineState by viewModel.moonshineState.collectAsStateWithLifecycle()
     val speakerState by viewModel.speakerState.collectAsStateWithLifecycle()
     val enrollState by viewModel.enrollState.collectAsStateWithLifecycle()
     val isolation by viewModel.isolation.collectAsStateWithLifecycle()
@@ -89,15 +91,25 @@ fun VoiceSettingsScreen(
                 selected = assistant == VoiceAssistant.Sherpa,
                 onClick = { viewModel.selectAssistant(VoiceAssistant.Sherpa) },
             )
+            VoiceRow(
+                title = stringResource(R.string.voice_assistant_moonshine),
+                subtitle = stringResource(R.string.voice_assistant_moonshine_desc),
+                selected = assistant == VoiceAssistant.Moonshine,
+                onClick = { viewModel.selectAssistant(VoiceAssistant.Moonshine) },
+            )
             SectionHeader(title = "Model")
-            if (assistant == VoiceAssistant.Sherpa) {
-                SherpaModelRow(
+            when (assistant) {
+                VoiceAssistant.Sherpa -> SherpaModelRow(
                     state = sherpaState,
                     onDownload = viewModel::downloadSherpa,
                     onDelete = viewModel::deleteSherpa,
                 )
-            } else {
-                WhisperModel.entries.forEach { model ->
+                VoiceAssistant.Moonshine -> MoonshineModelRow(
+                    state = moonshineState,
+                    onDownload = viewModel::downloadMoonshine,
+                    onDelete = viewModel::deleteMoonshine,
+                )
+                VoiceAssistant.Whisper -> WhisperModel.entries.forEach { model ->
                     VoiceModelRow(
                         model = model,
                         state = states[model.id] ?: WhisperModelStore.State.NotDownloaded,
@@ -134,10 +146,10 @@ fun VoiceSettingsScreen(
                             context.assets.open("jfk.wav").use { it.readBytes() }
                         }.getOrNull()
                         if (bytes != null) {
-                            if (assistant == VoiceAssistant.Sherpa) {
-                                viewModel.transcribeSherpaSample(bytes)
-                            } else {
-                                viewModel.transcribeSample(bytes)
+                            when (assistant) {
+                                VoiceAssistant.Sherpa -> viewModel.transcribeSherpaSample(bytes)
+                                VoiceAssistant.Moonshine -> viewModel.transcribeMoonshineSample(bytes)
+                                VoiceAssistant.Whisper -> viewModel.transcribeSample(bytes)
                             }
                         }
                     },
@@ -343,6 +355,57 @@ private fun SherpaModelRow(
             SherpaModelStore.State.NotDownloaded -> TuiButton(
                 onClick = onDownload,
                 modifier = Modifier.testTag("voice_model_download_sherpa"),
+            ) { Text(stringResource(R.string.voice_model_download)) }
+        }
+    }
+    HorizontalDivider(thickness = Sizing.dividerThickness, color = theme.borderSubtle)
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun MoonshineModelRow(
+    state: MoonshineModelStore.State,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("voice_model_moonshine")
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.voice_model_moonshine_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = theme.text,
+            )
+            Text(
+                text = stringResource(R.string.voice_model_moonshine_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = theme.textMuted,
+            )
+        }
+        when (state) {
+            MoonshineModelStore.State.Ready -> TuiTextButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("voice_model_delete_moonshine"),
+            ) { Text(stringResource(R.string.voice_model_delete)) }
+            is MoonshineModelStore.State.Downloading -> Text(
+                text = "${(state.progress * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = theme.textMuted,
+            )
+            is MoonshineModelStore.State.Failed -> Column {
+                Text(text = state.message, style = MaterialTheme.typography.bodySmall, color = theme.error)
+                TuiButton(onClick = onDownload) { Text(stringResource(R.string.voice_model_retry)) }
+            }
+            MoonshineModelStore.State.NotDownloaded -> TuiButton(
+                onClick = onDownload,
+                modifier = Modifier.testTag("voice_model_download_moonshine"),
             ) { Text(stringResource(R.string.voice_model_download)) }
         }
     }

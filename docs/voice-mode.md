@@ -48,14 +48,28 @@ its own voice mode, so the conversation continues hands-free.
 
 ### Recognition limits
 
-The bundled Sherpa streaming model is small and runs on the phone. In testing, clean speech, 20 dB
-signal-to-noise, and recordings attenuated by 30 dB were recognised, while one 10 dB-SNR clip lost
-only the wake word ("often called"). If a request is missed in a very noisy room, repeat it or move
-closer; the command text itself was still transcribed correctly in that case.
+The streaming models run on the phone. Sherpa's small Zipformer is fast and lightweight; Moonshine
+Medium is much larger but more accurate. In real-audio tests, clean speech, 20 dB signal-to-noise,
+and recordings attenuated by 30 dB were recognised; 10 dB-SNR clips still occasionally lost the
+wake word. If a request is missed in a very noisy room, repeat it or move closer.
+
+## Engines
+
+| Engine | Where it runs | Voice mode | Notes |
+|--------|---------------|-----------|-------|
+| Sherpa-onnx streaming Zipformer | on-device, 70 MB | yes | default streaming engine, lowest CPU |
+| Moonshine Medium streaming | on-device, 269 MB | yes | best accuracy in the benchmark, download in Settings → Voice |
+| Whisper (tiny/base/small) | on-device, whisper.cpp | dictation only | not streaming; used by the composer mic |
+
+Moonshine is the official `ai.moonshine:moonshine-voice` Android library. Its model downloads to
+`noBackupFilesDir/moonshine-models` and can be deleted from Settings. The vendored AAR is repackaged
+with a renamed ONNX Runtime so it can coexist with sherpa-onnx (see `app/libs/README.md`).
 
 ## Behaviour in the app
 
 - Green banner, "Listening — say "opencode …"" — waiting for the wake word.
+- The selected streaming engine (Sherpa or Moonshine) supplies both the transcript and the
+  per-utterance audio used by voice isolation.
 - Red banner, "Recording…" — from the wake word until the request has been sent.
 - Replies are **spoken as a summary** (markdown, code and URLs removed, first ~3 sentences), not
   verbatim; the full text stays in the chat.
@@ -71,7 +85,8 @@ closer; the command text itself was still transcribed correctly in that case.
 | Wake word and routing | `app/src/main/java/dev/blazelight/p4oc/core/voice/VoiceCommand.kt` |
 | Loop: listen → route → speak | `core/voice/VoiceModeController.kt` |
 | Spoken summaries | `core/voice/SpeechSummary.kt` |
-| Streaming recognition | `core/voice/SherpaVoiceController.kt`, `SherpaStreamingRecognizer.kt` |
+| Streaming recognition (Sherpa) | `core/voice/SherpaVoiceController.kt`, `SherpaStreamingRecognizer.kt` |
+| Streaming recognition (Moonshine) | `core/voice/MoonshineVoiceController.kt`, `MoonshineModelStore.kt` |
 | Utterance end detection | `core/voice/UtteranceSilence.kt` |
 | Speaker isolation | `core/voice/SpeakerEmbedder.kt`, `VoiceEnroller.kt` |
 | Banner UI | `ui/screens/chat/VoiceModeHeader.kt` |

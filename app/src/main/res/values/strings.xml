@@ -948,9 +948,13 @@
     <string name="voice_assistant_whisper">Whisper (on-device)</string>
     <string name="voice_assistant_sherpa">Sherpa-onnx streaming</string>
     <string name="voice_assistant_sherpa_desc">Streaming Zipformer, transcribes as you speak</string>
+    <string name="voice_assistant_moonshine">Moonshine streaming</string>
+    <string name="voice_assistant_moonshine_desc">Moonshine Medium, best on-device accuracy</string>
     <string name="voice_assistant_whisper_desc">OpenAI Whisper via whisper.cpp, runs on the phone</string>
     <string name="voice_models_section">Whisper model</string>
     <string name="voice_models_note">Models download once and stay on the device. Larger models are more accurate but slower.</string>
+    <string name="voice_model_moonshine_title">Moonshine Medium (English)</string>
+    <string name="voice_model_moonshine_desc">269 MB · Moonshine Voice · true streaming</string>
     <string name="voice_model_download">Download</string>
     <string name="voice_model_delete">Delete</string>
     <string name="voice_model_retry">Retry</string>
@@ -977,6 +981,7 @@
     <string name="voice_mode_thinking">Thinking…</string>
     <string name="voice_mode_speaking">Speaking…</string>
     <string name="voice_mode_needs_sherpa">Voice mode needs the Sherpa streaming model. Download it in Settings → Voice.</string>
+    <string name="voice_mode_needs_moonshine">Voice mode needs the Moonshine model. Download it in Settings → Voice.</string>
     <string name="voice_mode_mic_permission">Microphone permission is needed for voice mode.</string>
     <string name="global_voice_listening">Listening — say “opencode find chats …”</string>
     <string name="global_voice_confirming">Confirm?</string>

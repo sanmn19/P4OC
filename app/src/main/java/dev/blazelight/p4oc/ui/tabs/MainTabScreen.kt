@@ -107,10 +107,14 @@ import dev.blazelight.p4oc.core.network.safeApiCall
 import dev.blazelight.p4oc.core.network.toServerRef
 import dev.blazelight.p4oc.core.notification.NotificationRoute
 import dev.blazelight.p4oc.core.voice.GlobalVoiceController
+import dev.blazelight.p4oc.core.voice.MoonshineModelStore
+import dev.blazelight.p4oc.core.voice.MoonshineVoiceController
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
 import dev.blazelight.p4oc.core.voice.SherpaVoiceController
 import dev.blazelight.p4oc.core.voice.SystemTtsSpeaker
 import dev.blazelight.p4oc.core.voice.SystemVoiceCue
+import dev.blazelight.p4oc.core.voice.VoiceAssistant
+import dev.blazelight.p4oc.core.voice.VoiceController
 import dev.blazelight.p4oc.core.voice.VoiceModeHandoff
 import dev.blazelight.p4oc.data.files.FileOperationResult
 import dev.blazelight.p4oc.data.remote.dto.CreatePtyRequest
@@ -2195,11 +2199,23 @@ private fun globalVoiceHost(
 ) {
     val context = LocalContext.current
     val sherpaModelStore: SherpaModelStore = koinInject()
-    val stt = remember { SherpaVoiceController(sherpaModelStore) }
+    val moonshineModelStore: MoonshineModelStore = koinInject()
+    val settingsDataStore: SettingsDataStore = koinInject()
+    val assistantId by settingsDataStore.voiceAssistantId.collectAsStateWithLifecycle(
+        initialValue = VoiceAssistant.DEFAULT.id,
+    )
+    val assistant = VoiceAssistant.fromId(assistantId)
+    val stt: VoiceController = remember(assistant) {
+        if (assistant == VoiceAssistant.Moonshine) {
+            MoonshineVoiceController(context.applicationContext, moonshineModelStore)
+        } else {
+            SherpaVoiceController(sherpaModelStore)
+        }
+    }
     val tts = remember { SystemTtsSpeaker(context.applicationContext) }
     val cue = remember { SystemVoiceCue() }
     val actions = remember(tabMaps, tabManager) { globalVoiceActions(tabMaps, tabManager) }
-    val controller = remember { GlobalVoiceController(scope, stt, tts, cue, actions) }
+    val controller = remember(stt) { GlobalVoiceController(scope, stt, tts, cue, actions) }
     val state by controller.state.collectAsStateWithLifecycle()
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -2213,10 +2229,20 @@ private fun globalVoiceHost(
             }
         }
     }
+    val ready = if (assistant == VoiceAssistant.Moonshine) {
+        runCatching { moonshineModelStore.isReady() }.getOrDefault(false)
+    } else {
+        runCatching { sherpaModelStore.isReady() }.getOrDefault(false)
+    }
+    val notice = if (assistant == VoiceAssistant.Moonshine) {
+        R.string.voice_mode_needs_moonshine
+    } else {
+        R.string.voice_mode_needs_sherpa
+    }
     ui.start = {
         when {
-            !runCatching { sherpaModelStore.isReady() }.getOrDefault(false) -> scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.voice_mode_needs_sherpa))
+            !ready -> scope.launch {
+                snackbarHostState.showSnackbar(context.getString(notice))
             }
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED -> controller.start()

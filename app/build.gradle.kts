@@ -147,6 +147,9 @@ dependencies {
 
     // Serialization
     implementation(files("libs/sherpa-onnx-2.0.3.aar"))
+    // Moonshine Voice; repackaged with a renamed ONNX Runtime (see app/libs/README.md) so it
+    // can coexist with sherpa-onnx in one APK.
+    implementation(files("libs/moonshine-voice-0.1.6.aar"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.datetime)
 
