@@ -101,6 +101,7 @@ internal fun MessageBlockView(
     onToolAlways: (String) -> Unit,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
+    onCompact: (() -> Unit)? = null,
     defaultToolWidgetState: ToolWidgetState = ToolWidgetState.COMPACT,
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
     onRevert: ((String) -> Unit)? = null,
@@ -115,6 +116,7 @@ internal fun MessageBlockView(
                 onToolAlways = onToolAlways,
                 onOpenSubSession = onOpenSubSession,
                 onProviderAuthRequired = onProviderAuthRequired,
+                onCompact = onCompact,
                 defaultToolWidgetState = defaultToolWidgetState,
                 pendingPermissionsByCallId = pendingPermissionsByCallId,
                 onRevert = block.revertMessageId?.let { messageId ->

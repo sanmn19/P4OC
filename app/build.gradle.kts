@@ -38,8 +38,8 @@ android {
         applicationId = "dev.blazelight.p4oc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.16.0"
+        versionCode = 23
+        versionName = "0.17.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -222,5 +222,30 @@ tasks.withType<Detekt>().configureEach {
         xml.required.set(true)
         txt.required.set(true)
         sarif.required.set(true)
+    }
+}
+
+
+// Record every successful minified release build with the version, branch, commit and APK hash.
+// Capture project values during configuration so the doLast action stays configuration-cache safe.
+val recordedVersionName = android.defaultConfig.versionName ?: "unknown"
+val recordedVersionCode = android.defaultConfig.versionCode ?: 0
+val recordedScript = rootProject.file("scripts/record-build-info.sh")
+val recordedBuildDir = layout.buildDirectory
+tasks.matching { it.name == "assembleRelease" || it.name == "assembleGithubRelease" }.configureEach {
+    notCompatibleWithConfigurationCache("Writes build-info.md with the final APK hash")
+    val taskName = name
+    doLast {
+        val variant = if (taskName == "assembleGithubRelease") "githubRelease" else "release"
+        val apk = recordedBuildDir.file("outputs/apk/$variant/app-$variant.apk").get().asFile
+        if (apk.isFile && recordedScript.isFile) {
+            ProcessBuilder(
+                "bash",
+                recordedScript.absolutePath,
+                recordedVersionName,
+                recordedVersionCode.toString(),
+                apk.absolutePath,
+            ).inheritIO().start().waitFor()
+        }
     }
 }
