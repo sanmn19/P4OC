@@ -700,6 +700,7 @@ fun ChatScreen(
                 runningScriptCount = runningScripts.size,
                 onRunningScripts = { showRunningScripts = true },
                 onVoiceMode = startVoiceMode,
+                onCompact = viewModel::compactChat,
                 branchName = branchName,
                 todoCount = if (viewModel.supportsSessionTodos) {
                     uiState.todos.count { it.status == "in_progress" || it.status == "pending" }
@@ -960,6 +961,7 @@ fun ChatScreen(
                                         onToolAlways = { viewModel.respondToPermission(it, "always") },
                                         onOpenSubSession = onOpenSubSession,
                                         onProviderAuthRequired = onProviderAuthRequired,
+                                        onCompact = viewModel::compactChat,
                                         defaultToolWidgetState = defaultToolWidgetState,
                                         pendingPermissionsByCallId = pendingPermissionsByCallId,
                                         onRevert = { messageId -> showRevertDialog = messageId },
@@ -1326,6 +1328,7 @@ private fun ChatTopBar(
     runningScriptCount: Int = 0,
     onRunningScripts: () -> Unit = {},
     onVoiceMode: () -> Unit = {},
+    onCompact: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
     var showOverflow by remember { mutableStateOf(false) }
@@ -1437,6 +1440,13 @@ private fun ChatTopBar(
                         onClick = {
                             showOverflow = false
                             onVoiceMode()
+                        }
+                    )
+                    TuiDropdownMenuItem(
+                        text = "≡ ${stringResource(R.string.chat_compact_action)}",
+                        onClick = {
+                            showOverflow = false
+                            onCompact()
                         }
                     )
                     TuiDropdownMenuItem(

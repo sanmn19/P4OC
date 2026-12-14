@@ -15,6 +15,8 @@
     <string name="chat_provider_auth_required">Provider authentication required</string>
     <string name="chat_run_retryable_error">The request failed temporarily. Try again.</string>
     <string name="chat_run_failed">Run failed</string>
+    <string name="chat_run_provider_rejected">The provider rejected this turn. The chat may be too long, the model may not support these tools, or the model name may be stale. Compact the chat or switch models.</string>
+    <string name="chat_compact_action">Compact chat</string>
     <string name="server_update_available">OpenCode server %1$s is available</string>
     <string name="server_updated">OpenCode server updated to %1$s</string>
     <string name="home_title">Home</string>

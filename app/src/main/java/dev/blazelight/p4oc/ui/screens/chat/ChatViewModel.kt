@@ -943,6 +943,12 @@ class ChatViewModel constructor(
 
     // --- Message sending ---
 
+    /** Recovery for provider/context rejections: ask the server to compact this conversation. */
+    fun compactChat() {
+        updateInput("/compact")
+        if (sendMessage()) clearError()
+    }
+
     @Suppress("ReturnCount")
     fun sendMessage(): Boolean {
         val input = _uiState.value.inputText

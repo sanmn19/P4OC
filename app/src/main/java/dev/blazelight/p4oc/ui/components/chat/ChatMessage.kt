@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package dev.blazelight.p4oc.ui.components.chat
 
 import androidx.compose.foundation.BorderStroke
@@ -56,6 +58,7 @@ fun ChatMessage(
     onToolAlways: (String) -> Unit,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
+    onCompact: (() -> Unit)? = null,
     defaultToolWidgetState: ToolWidgetState = ToolWidgetState.COMPACT,
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
     onRevert: (() -> Unit)? = null,
@@ -79,6 +82,7 @@ fun ChatMessage(
                 onToolAlways = onToolAlways,
                 onOpenSubSession = onOpenSubSession,
                 onProviderAuthRequired = onProviderAuthRequired,
+                onCompact = onCompact,
                 defaultToolWidgetState = defaultToolWidgetState,
                 pendingPermissionsByCallId = pendingPermissionsByCallId,
             )
@@ -95,6 +99,7 @@ fun AssistantMessages(
     onToolAlways: (String) -> Unit,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
+    onCompact: (() -> Unit)? = null,
     defaultToolWidgetState: ToolWidgetState = ToolWidgetState.COMPACT,
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
     modifier: Modifier = Modifier
@@ -113,6 +118,7 @@ fun AssistantMessages(
                 onToolAlways = onToolAlways,
                 onOpenSubSession = onOpenSubSession,
                 onProviderAuthRequired = onProviderAuthRequired,
+                onCompact = onCompact,
                 defaultToolWidgetState = defaultToolWidgetState,
                 pendingPermissionsByCallId = pendingPermissionsByCallId,
             )
@@ -220,6 +226,7 @@ private fun AssistantMessageContent(
     onToolAlways: (String) -> Unit,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
+    onCompact: (() -> Unit)? = null,
     defaultToolWidgetState: ToolWidgetState = ToolWidgetState.COMPACT,
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
 ) {
@@ -260,7 +267,7 @@ private fun AssistantMessageContent(
         }
 
         assistant?.error?.let { error ->
-            AssistantError(error, onProviderAuthRequired)
+            AssistantError(error, onProviderAuthRequired, onCompact)
         }
 
         if (assistant != null && (assistant.tokens.hasUsage() || assistant.cost > 0.0)) {
@@ -381,8 +388,12 @@ private fun activityMarker(label: String) {
 }
 
 @Composable
-@Suppress("FunctionNaming")
-private fun AssistantError(error: MessageError, onProviderAuthRequired: ((String) -> Unit)? = null) {
+@Suppress("FunctionNaming", "LongMethod")
+private fun AssistantError(
+    error: MessageError,
+    onProviderAuthRequired: ((String) -> Unit)? = null,
+    onCompact: (() -> Unit)? = null,
+) {
     val theme = LocalOpenCodeTheme.current
     val isAuth = error.name == "ProviderAuthError"
     val isAborted = error.name == "MessageAbortedError"
@@ -417,6 +428,20 @@ private fun AssistantError(error: MessageError, onProviderAuthRequired: ((String
                 style = MaterialTheme.typography.bodySmall,
                 color = theme.text
             )
+            if (error.isProviderRejection() && onCompact != null) {
+                OutlinedButton(
+                    onClick = onCompact,
+                    shape = RectangleShape,
+                    contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.none),
+                    border = BorderStroke(Sizing.strokeMd, theme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = theme.primary)
+                ) {
+                    Text(
+                        stringResource(R.string.chat_compact_action),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
             if (isAuth && error.providerID != null && onProviderAuthRequired != null) {
                 OutlinedButton(
                     onClick = { onProviderAuthRequired(error.providerID) },
@@ -439,8 +464,25 @@ private fun AssistantError(error: MessageError, onProviderAuthRequired: ((String
 private fun assistantErrorMessage(error: MessageError, isAuth: Boolean, isAborted: Boolean): String = when {
     isAborted -> stringResource(R.string.chat_run_aborted)
     isAuth -> stringResource(R.string.chat_provider_auth_required)
+    error.isProviderRejection() -> stringResource(R.string.chat_run_provider_rejected)
     error.isRetryable -> stringResource(R.string.chat_run_retryable_error)
     else -> stringResource(R.string.chat_run_failed)
+}
+
+/** A 400/413/422 from the provider after tool calls usually means context or tool-shape trouble. */
+@Suppress("MagicNumber")
+private fun MessageError.isProviderRejection(): Boolean {
+    if (statusCode in setOf(400, 413, 422)) return true
+    val text = (message.orEmpty() + " " + responseBody.orEmpty()).lowercase()
+    return listOf(
+        "rejected the request",
+        "context length",
+        "context window",
+        "too many tokens",
+        "too long",
+        "message format",
+        "model name",
+    ).any { it in text }
 }
 
 private fun assistantErrorHeader(error: MessageError, isAuth: Boolean, isAborted: Boolean): String {
