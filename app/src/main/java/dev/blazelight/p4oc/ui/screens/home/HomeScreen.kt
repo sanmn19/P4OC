@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -158,6 +160,9 @@ private data class HomeOverviewInput(
     val actions: HomeActions,
     val listState: LazyListState,
     val serverNames: Map<String, String> = emptyMap(),
+    val providerFilter: String? = null,
+    val providers: List<Pair<String, String>> = emptyList(),
+    val onProviderFilterChange: (String?) -> Unit = {},
 )
 
 private data class WorkspaceDetailInput(
@@ -181,9 +186,13 @@ fun homeScreen(
     var selectedWorkspace by remember { mutableStateOf<WorkspaceSummary?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAllWorkspaces by rememberSaveable { mutableStateOf(false) }
+    var providerFilter by rememberSaveable { mutableStateOf<String?>(null) }
     // Saved-server names are the user-editable source of truth; live ServerRefs can predate a rename.
     val serverNames = remember(summary.servers) {
         summary.servers.associate { it.serverRef.endpointKey to it.displayName }
+    }
+    val providers = remember(summary.servers) {
+        summary.servers.map { it.serverRef.endpointKey to it.displayName }
     }
     val selected = selectedWorkspace?.let { picked ->
         // Follow live data (renames, new sessions) for the open detail view.
@@ -232,6 +241,9 @@ fun homeScreen(
                 actions = actions,
                 listState = rememberLazyListState(),
                 serverNames = serverNames,
+                providerFilter = providerFilter,
+                providers = providers,
+                onProviderFilterChange = { providerFilter = it },
             ),
             modifier = modifier,
         )
@@ -244,8 +256,8 @@ private fun WorkspaceSummary.isSameWorkspace(other: WorkspaceSummary): Boolean =
 @Composable
 private fun homeOverview(input: HomeOverviewInput, modifier: Modifier) {
     val summary = input.summary
-    val results by remember(summary, input.searchQuery) {
-        derivedStateOf { summary.filteredHomeResults(input.searchQuery) }
+    val results by remember(summary, input.searchQuery, input.providerFilter) {
+        derivedStateOf { summary.filteredHomeResults(input.searchQuery, input.providerFilter) }
     }
     // Subagent chats collapse under their parent; expanded ids stay open across refreshes.
     val expandedSubagents = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
@@ -331,6 +343,47 @@ private fun homeSearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
+@Composable
+private fun providerFilterMenu(
+    providers: List<Pair<String, String>>,
+    selected: String?,
+    onChange: (String?) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    var expanded by remember { mutableStateOf(false) }
+    val current = providers.firstOrNull { it.first == selected }?.second ?: "All providers"
+    Box {
+        Text(
+            text = current + " ▾",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = theme.accent,
+            modifier = Modifier
+                .clickable(role = Role.Button) { expanded = true }
+                .testTag("home_provider_filter")
+                .padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("All providers") },
+                onClick = {
+                    expanded = false
+                    onChange(null)
+                },
+            )
+            providers.forEach { (endpointKey, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        expanded = false
+                        onChange(endpointKey)
+                    },
+                    modifier = Modifier.testTag("home_provider_$endpointKey"),
+                )
+            }
+        }
+    }
+}
+
 private val HomeSessions: LazyListScope.(
     HomeOverviewInput,
     List<SessionPreview>,
@@ -341,7 +394,22 @@ private val HomeSessions: LazyListScope.(
         .filter { it.parentId != null && it.parentId in knownIds }
         .groupBy { it.parentId.orEmpty() }
     val roots = sessions.filter { it.parentId == null || it.parentId !in knownIds }
-    item { sectionLabel("Sessions · ${roots.size}") }
+    item {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            sectionLabel("Sessions · ${roots.size}")
+            if (input.providers.size > 1) {
+                providerFilterMenu(
+                    providers = input.providers,
+                    selected = input.providerFilter,
+                    onChange = input.onProviderFilterChange,
+                )
+            }
+        }
+    }
     if (roots.isEmpty()) {
         item {
             infoCard(
@@ -1322,14 +1390,17 @@ internal data class FilteredHomeResults(
 /** Query-only Home search: every saved server's workspaces and sessions are searched. */
 internal fun HomeSummaryState.filteredHomeResults(
     query: String,
+    provider: String? = null,
 ): FilteredHomeResults {
     val needle = query.trim()
     val matchingWorkspaces = ArrayList<WorkspaceSummary>(workspaces.size)
     for (workspace in workspaces) {
+        if (provider != null && workspace.serverRef.endpointKey != provider) continue
         if (needle.isEmpty() || workspace.matchesSearch(needle, labels)) matchingWorkspaces += workspace
     }
     val matchingSessions = ArrayList<SessionPreview>(sessions.size)
     for (session in sessions) {
+        if (provider != null && session.serverRef.endpointKey != provider) continue
         if (needle.isEmpty() || session.matchesSearch(needle, labels)) matchingSessions += session
     }
     matchingSessions.sortByDescending { it.updatedAt }

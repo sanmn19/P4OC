@@ -308,6 +308,34 @@ class HomeSummaryBuilderTest {
     }
 
     @Test
+    fun `provider filter limits sessions and workspaces to one server`() {
+        val (alpha, alphaRef) = server("http://alpha.example.com", "Alpha")
+        val (beta, betaRef) = server("http://beta.example.com", "Beta")
+        val summary = build(
+            servers = listOf(alpha, beta),
+            repositories = listOf(
+                scopedRepository(
+                    alphaRef,
+                    RepoState.Live(
+                        snapshot(workspaceSession(alphaRef, "alpha", "/alpha", "Alpha task", 10L)),
+                    ),
+                ),
+                scopedRepository(
+                    betaRef,
+                    RepoState.Live(
+                        snapshot(workspaceSession(betaRef, "beta", "/beta", "Beta task", 20L)),
+                    ),
+                ),
+            ),
+        )
+
+        val filtered = summary.filteredHomeResults("", betaRef.endpointKey)
+
+        assertEquals(listOf("beta"), filtered.sessions.map { it.sessionId.value })
+        assertEquals(setOf(betaRef.endpointKey), filtered.workspaces.map { it.serverRef.endpointKey }.toSet())
+    }
+
+    @Test
     fun `blank home search preserves bounded workspaces and complete session order`() {
         val (server, serverRef) = server("http://alpha.example.com", "Alpha")
         val repository = scopedRepository(
