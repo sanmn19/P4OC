@@ -759,9 +759,6 @@ private fun ReasoningEffortSliderMenu(
                 .testTag("reasoning_effort_panel"),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            if (control.values.isNotEmpty()) {
-                EffortPresetRow(control.values, selectedEffort, onSelect)
-            }
             EffortValueRow(sliderValue.roundToInt())
             Slider(
                 value = sliderValue,
@@ -780,37 +777,6 @@ private fun ReasoningEffortSliderMenu(
                 color = theme.textMuted,
             )
             EffortDefaultButton { onSelect(null) }
-        }
-    }
-}
-
-@Composable
-@Suppress("FunctionNaming")
-private fun EffortPresetRow(
-    presets: List<String>,
-    selectedEffort: String?,
-    onSelect: (String) -> Unit,
-) {
-    val theme = LocalOpenCodeTheme.current
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        presets.forEach { preset ->
-            Surface(
-                onClick = { onSelect(preset) },
-                shape = RectangleShape,
-                color = if (selectedEffort == preset) theme.backgroundElement else Color.Transparent,
-                border = androidx.compose.foundation.BorderStroke(Sizing.strokeMd, theme.border),
-            ) {
-                Text(
-                    text = preset,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = if (selectedEffort == preset) theme.accent else theme.text,
-                    modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                )
-            }
         }
     }
 }
