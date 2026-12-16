@@ -6,3 +6,22 @@ fun ModelDto.reasoningEfforts(): List<String> {
     val variants = variants ?: variant ?: options?.get("variants")?.jsonObject ?: options?.get("variant")?.jsonObject
     return variants?.keys.orEmpty().toList()
 }
+
+/** The integer this effort stands for, whether the variant id is already numeric or a named alias. */
+fun ModelEffortDto?.valueFor(effort: String?): Int? =
+    effort?.toIntOrNull() ?: effort?.let { this?.aliases?.get(it) }
+
+/** How an effort is shown on the selector: `medium (62)` for an alias, the raw id otherwise. */
+fun ModelEffortDto?.labelFor(effort: String?): String {
+    val value = effort?.toIntOrNull()
+    val alias = if (value == null) null else this?.aliases?.entries?.firstOrNull { it.value == value }?.key
+    return when {
+        effort == null -> "default"
+        alias != null -> "$alias ($effort)"
+        else -> effort
+    }
+}
+
+/** The variant id to select for a slider position, preferring the named alias when one maps to it. */
+fun ModelEffortDto?.selectionFor(value: Int): String =
+    this?.aliases?.entries?.firstOrNull { it.value == value }?.key ?: value.toString()

@@ -33,6 +33,7 @@ data class ModelDto(
     val options: JsonObject? = null,
     val variants: JsonObject? = null,
     val variant: JsonObject? = null,
+    val effort: ModelEffortDto? = null,
     val headers: Map<String, String>? = null,
     @SerialName("release_date") val releaseDate: String? = null,
     val contextLength: Int? = null,
@@ -40,6 +41,21 @@ data class ModelDto(
     val outputCostPer1k: Double? = null,
     val supportsTools: Boolean? = null,
     val supportsReasoning: Boolean? = null
+)
+
+/** How the server wants reasoning effort presented for models that advertise their own scale. */
+@Serializable
+data class ModelEffortDto(
+    val values: List<String> = emptyList(),
+    val integer: ModelEffortRangeDto? = null,
+    val default: String? = null,
+    val aliases: Map<String, Int> = emptyMap()
+)
+
+@Serializable
+data class ModelEffortRangeDto(
+    val min: Int,
+    val max: Int
 )
 
 @Serializable

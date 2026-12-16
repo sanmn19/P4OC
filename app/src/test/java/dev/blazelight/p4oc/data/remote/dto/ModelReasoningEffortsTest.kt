@@ -83,6 +83,43 @@ class ModelReasoningEffortsTest {
         assertFalse(json.contains("reasoningEffort"))
     }
 
+    @Test
+    fun `resolves slider values from numeric variants and named aliases`() {
+        val control = effortControl()
+
+        assertEquals(62, control.valueFor("medium"))
+        assertEquals(62, control.valueFor("62"))
+        assertEquals(50, control.valueFor("50"))
+        assertEquals(null, control.valueFor("high"))
+        assertEquals(null, control.valueFor(null))
+    }
+
+    @Test
+    fun `labels a numeric selection with its alias`() {
+        val control = effortControl()
+
+        assertEquals("medium (62)", control.labelFor("62"))
+        assertEquals("medium", control.labelFor("medium"))
+        assertEquals("max", control.labelFor("max"))
+        assertEquals("default", control.labelFor(null))
+    }
+
+    @Test
+    fun `selects the alias variant for an aliased slider position`() {
+        val control = effortControl()
+
+        assertEquals("medium", control.selectionFor(62))
+        assertEquals("75", control.selectionFor(75))
+        assertEquals("100", control.selectionFor(100))
+    }
+
+    private fun effortControl() = ModelEffortDto(
+        values = listOf("low", "medium", "high", "max"),
+        integer = ModelEffortRangeDto(min = 50, max = 100),
+        default = "high",
+        aliases = mapOf("medium" to 62)
+    )
+
     private fun model(
         id: String = "deepseek-v4-flash",
         providerId: String = "deepseek",
