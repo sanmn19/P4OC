@@ -19,6 +19,8 @@ import dev.blazelight.p4oc.data.remote.dto.ModelCostDto
 import dev.blazelight.p4oc.data.remote.dto.ModelCostTierDto
 import dev.blazelight.p4oc.data.remote.dto.ModelCostTierRuleDto
 import dev.blazelight.p4oc.data.remote.dto.ModelDto
+import dev.blazelight.p4oc.data.remote.dto.ModelEffortDto
+import dev.blazelight.p4oc.data.remote.dto.ModelEffortRangeDto
 import dev.blazelight.p4oc.data.remote.dto.ModelLimitDto
 import dev.blazelight.p4oc.data.remote.dto.ModelRefDto
 import dev.blazelight.p4oc.data.remote.dto.ProjectDto
@@ -586,6 +588,7 @@ private data class V2ModelInfo(
     val headers: Map<String, String>? = null,
     val capabilities: V2ModelCapabilities,
     val variants: List<V2ModelVariant>,
+    val effort: V2ModelEffort? = null,
     val cost: List<V2ModelCost>,
     val status: String,
     val enabled: Boolean,
@@ -603,6 +606,20 @@ private data class V2ModelCapabilities(
     val tools: Boolean,
     val input: List<String>,
     val output: List<String>,
+)
+
+@Serializable
+private data class V2ModelEffort(
+    val values: List<String> = emptyList(),
+    val integer: V2ModelEffortRange? = null,
+    val default: String? = null,
+    val aliases: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+private data class V2ModelEffortRange(
+    val min: Int,
+    val max: Int,
 )
 
 @Serializable
@@ -785,6 +802,14 @@ private class V2WorkspaceDtoMapper(private val v2Json: Json) {
             limit = ModelLimitDto(context = limit.context, output = limit.output),
             status = status,
             variants = variantsJson,
+            effort = effort?.let { control ->
+                ModelEffortDto(
+                    values = control.values,
+                    integer = control.integer?.let { ModelEffortRangeDto(min = it.min, max = it.max) },
+                    default = control.default,
+                    aliases = control.aliases,
+                )
+            },
             headers = headers,
             contextLength = limit.context,
             supportsTools = capabilities.tools,

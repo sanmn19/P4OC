@@ -30,12 +30,18 @@ import androidx.compose.ui.window.DialogProperties
 import dev.blazelight.p4oc.R
 import dev.blazelight.p4oc.data.remote.dto.AgentDto
 import dev.blazelight.p4oc.data.remote.dto.ModelDto
+import dev.blazelight.p4oc.data.remote.dto.ModelEffortDto
+import dev.blazelight.p4oc.data.remote.dto.ModelEffortRangeDto
 import dev.blazelight.p4oc.data.remote.dto.ModelInput
+import dev.blazelight.p4oc.data.remote.dto.labelFor
 import dev.blazelight.p4oc.data.remote.dto.reasoningEfforts
+import dev.blazelight.p4oc.data.remote.dto.selectionFor
+import dev.blazelight.p4oc.data.remote.dto.valueFor
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.SemanticColors
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
+import kotlin.math.roundToInt
 
 private const val MODEL_PICKER_HEIGHT_FRACTION = 0.7f
 private const val PERCENT_SCALE = 100
@@ -271,10 +277,11 @@ fun ModelAgentSelectorBar(
                     }
                 }
 
-                if (selectedReasoningEfforts.size > 1) {
+                if (selectedReasoningEfforts.size > 1 || selectedModelDto?.effort?.integer != null) {
                     ReasoningEffortSelect(
                         efforts = selectedReasoningEfforts,
                         selectedEffort = selectedReasoningEffort,
+                        effortControl = selectedModelDto?.effort,
                         onEffortSelected = onReasoningEffortSelected,
                     )
                 }
@@ -614,63 +621,240 @@ private fun androidx.compose.foundation.lazy.LazyListScope.modelGroup(
 }
 
 @Composable
+@Suppress("FunctionNaming")
 private fun ReasoningEffortSelect(
     efforts: List<String>,
     selectedEffort: String?,
+    effortControl: ModelEffortDto?,
     onEffortSelected: (String?) -> Unit,
 ) {
     val theme = LocalOpenCodeTheme.current
     var expanded by remember { mutableStateOf(false) }
-    val options = remember(efforts) { listOf<String?>(null) + efforts }
-    val currentLabel = selectedEffort ?: "default"
+    val control = effortControl
+    val range = control?.integer
 
     Box {
-        Surface(
+        ReasoningEffortButton(
+            label = effortControl.labelFor(selectedEffort),
+            selected = selectedEffort != null,
             onClick = { expanded = true },
-            shape = RectangleShape,
-            color = theme.background,
-            border = androidx.compose.foundation.BorderStroke(Sizing.strokeMd, theme.border),
-            modifier = Modifier
-                .height(Sizing.buttonHeightMd)
-                .testTag("reasoning_effort_select")
+        )
+        if (range != null) {
+            ReasoningEffortSliderMenu(
+                expanded = expanded,
+                range = range,
+                control = control,
+                selectedEffort = selectedEffort,
+                onDismiss = { expanded = false },
+                onSelect = {
+                    onEffortSelected(it)
+                    expanded = false
+                },
+            )
+        } else {
+            ReasoningEffortListMenu(
+                expanded = expanded,
+                efforts = efforts,
+                selectedEffort = selectedEffort,
+                onDismiss = { expanded = false },
+                onSelect = {
+                    onEffortSelected(it)
+                    expanded = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun ReasoningEffortButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    Surface(
+        onClick = onClick,
+        shape = RectangleShape,
+        color = theme.background,
+        border = androidx.compose.foundation.BorderStroke(Sizing.strokeMd, theme.border),
+        modifier = Modifier
+            .height(Sizing.buttonHeightMd)
+            .testTag("reasoning_effort_select"),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-                contentAlignment = Alignment.Center,
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = if (selected) theme.text else theme.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun ReasoningEffortListMenu(
+    expanded: Boolean,
+    efforts: List<String>,
+    selectedEffort: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    val options = remember(efforts) { listOf<String?>(null) + efforts }
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = theme.backgroundPanel,
+    ) {
+        options.forEach { effort ->
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = effort ?: "default",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        color = if (effort == selectedEffort) theme.accent else theme.text,
+                    )
+                },
+                onClick = { onSelect(effort) },
+            )
+        }
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming", "LongParameterList")
+private fun ReasoningEffortSliderMenu(
+    expanded: Boolean,
+    range: ModelEffortRangeDto,
+    control: ModelEffortDto,
+    selectedEffort: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    val current = control.valueFor(selectedEffort) ?: control.valueFor(control.default) ?: range.min
+    var sliderValue by remember { mutableFloatStateOf(current.toFloat()) }
+    LaunchedEffect(expanded, current) {
+        if (expanded) sliderValue = current.toFloat()
+    }
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = theme.backgroundPanel,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(Sizing.panelWidthLg)
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                .testTag("reasoning_effort_panel"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (control.values.isNotEmpty()) {
+                EffortPresetRow(control.values, selectedEffort, onSelect)
+            }
+            EffortValueRow(sliderValue.roundToInt())
+            Slider(
+                value = sliderValue,
+                onValueChange = { sliderValue = it },
+                valueRange = range.min.toFloat()..range.max.toFloat(),
+                steps = (range.max - range.min - 1).coerceAtLeast(0),
+                onValueChangeFinished = {
+                    onSelect(control.selectionFor(sliderValue.roundToInt().coerceIn(range.min, range.max)))
+                },
+                modifier = Modifier.testTag("reasoning_effort_slider"),
+            )
+            Text(
+                text = "${range.min}–${range.max}",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = theme.textMuted,
+            )
+            EffortDefaultButton { onSelect(null) }
+        }
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun EffortPresetRow(
+    presets: List<String>,
+    selectedEffort: String?,
+    onSelect: (String) -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        presets.forEach { preset ->
+            Surface(
+                onClick = { onSelect(preset) },
+                shape = RectangleShape,
+                color = if (selectedEffort == preset) theme.backgroundElement else Color.Transparent,
+                border = androidx.compose.foundation.BorderStroke(Sizing.strokeMd, theme.border),
             ) {
                 Text(
-                    text = currentLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = preset,
+                    style = MaterialTheme.typography.labelSmall,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = if (selectedEffort == null) theme.textMuted else theme.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = if (selectedEffort == preset) theme.accent else theme.text,
+                    modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                 )
             }
         }
+    }
+}
 
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = theme.backgroundPanel,
-        ) {
-            options.forEach { effort ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = effort ?: "default",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            color = if (effort == selectedEffort) theme.accent else theme.text,
-                        )
-                    },
-                    onClick = {
-                        onEffortSelected(effort)
-                        expanded = false
-                    },
-                )
-            }
-        }
+@Composable
+@Suppress("FunctionNaming")
+private fun EffortValueRow(value: Int) {
+    val theme = LocalOpenCodeTheme.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "effort",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = theme.textMuted,
+        )
+        Text(
+            text = "$value",
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = theme.text,
+        )
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun EffortDefaultButton(onSelect: () -> Unit) {
+    val theme = LocalOpenCodeTheme.current
+    Surface(
+        onClick = onSelect,
+        shape = RectangleShape,
+        color = Color.Transparent,
+    ) {
+        Text(
+            text = "default",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = theme.textMuted,
+            modifier = Modifier.padding(vertical = Spacing.xs),
+        )
     }
 }
 
