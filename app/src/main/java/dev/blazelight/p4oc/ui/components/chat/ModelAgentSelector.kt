@@ -709,7 +709,7 @@ private fun ReasoningEffortListMenu(
     onSelect: (String?) -> Unit,
 ) {
     val theme = LocalOpenCodeTheme.current
-    val options = remember(efforts) { listOf<String?>(null) + efforts }
+    val options = remember(efforts) { efforts }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -719,7 +719,7 @@ private fun ReasoningEffortListMenu(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = effort ?: "default",
+                        text = effort,
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         color = if (effort == selectedEffort) theme.accent else theme.text,
@@ -776,7 +776,6 @@ private fun ReasoningEffortSliderMenu(
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 color = theme.textMuted,
             )
-            EffortDefaultButton { onSelect(null) }
         }
     }
 }
@@ -801,25 +800,6 @@ private fun EffortValueRow(value: Int) {
             style = MaterialTheme.typography.labelMedium,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             color = theme.text,
-        )
-    }
-}
-
-@Composable
-@Suppress("FunctionNaming")
-private fun EffortDefaultButton(onSelect: () -> Unit) {
-    val theme = LocalOpenCodeTheme.current
-    Surface(
-        onClick = onSelect,
-        shape = RectangleShape,
-        color = Color.Transparent,
-    ) {
-        Text(
-            text = "default",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            color = theme.textMuted,
-            modifier = Modifier.padding(vertical = Spacing.xs),
         )
     }
 }

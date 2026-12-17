@@ -413,7 +413,7 @@ class ModelAgentManagerTest {
     }
 
     @Test
-    fun `fresh unsupported server variant normalizes to null and final record is synced`() = runTest {
+    fun `fresh unsupported server variant normalizes to max and final record is synced`() = runTest {
         val model = ModelInput(providerID = "openai", modelID = "gpt-5")
         // No local persisted selection: getComposerSelectionForSession returns null by default.
         coEvery { api.getProviders(any(), null) } returns reasoningProviders()
@@ -426,14 +426,14 @@ class ModelAgentManagerTest {
         advanceUntilIdle()
 
         assertEquals(model, manager.selectedModel.value)
-        assertNull(manager.currentReasoningEffort())
+        assertEquals("high", manager.currentReasoningEffort())
         // The final persisted record is the normalized, acknowledged (non-pending) selection;
         // the raw unsupported server variant must never be written.
         coVerify {
             settingsDataStore.setComposerSelectionForSession(
                 workspaceClient.workspace,
                 "session-1",
-                SessionComposerSelection(model = model, variant = null, pendingServerSync = false),
+                SessionComposerSelection(model = model, variant = "high", pendingServerSync = false),
             )
         }
     }
@@ -455,7 +455,7 @@ class ModelAgentManagerTest {
     }
 
     @Test
-    fun `unsupported persisted reasoning effort is restored as default`() = runTest {
+    fun `unsupported persisted reasoning effort is restored as max`() = runTest {
         val model = ModelInput(providerID = "openai", modelID = "gpt-5")
         coEvery {
             settingsDataStore.getComposerSelectionForSession(workspaceClient.workspace, "session-1")
@@ -467,7 +467,7 @@ class ModelAgentManagerTest {
         advanceUntilIdle()
 
         assertEquals(model, manager.selectedModel.value)
-        assertNull(manager.currentReasoningEffort())
+        assertEquals("high", manager.currentReasoningEffort())
     }
 
     @Test
@@ -596,7 +596,7 @@ class ModelAgentManagerTest {
     }
 
     @Test
-    fun `loadModels does not infer reasoning effort from first available variant without explicit default`() = runTest {
+    fun `loadModels defaults reasoning effort to the highest advertised variant`() = runTest {
         every { settingsDataStore.recentModels } returns flowOf(emptyList())
 
         val providersResponse = ProvidersResponseDto(
@@ -632,11 +632,7 @@ class ModelAgentManagerTest {
         advanceUntilIdle()
 
         assertEquals(ModelInput(providerID = "anthropic", modelID = "claude-3"), manager.selectedModel.value)
-        assertNull(
-            "A provider/model default is not a reasoning-effort default; absent explicit upstream/user effort, " +
-                "do not silently choose the first representable variant.",
-            manager.currentReasoningEffort()
-        )
+        assertEquals("high", manager.currentReasoningEffort())
     }
 
     @Test
@@ -863,7 +859,7 @@ class ModelAgentManagerTest {
     }
 
     @Test
-    fun `restored unsupported variant normalizes to null and persists pending`() = runTest {
+    fun `restored unsupported variant normalizes to max and persists pending`() = runTest {
         val model = ModelInput(providerID = "openai", modelID = "gpt-5")
         coEvery {
             settingsDataStore.getComposerSelectionForSession(workspaceClient.workspace, "session-1")
@@ -874,12 +870,12 @@ class ModelAgentManagerTest {
         manager.loadModels()
         advanceUntilIdle()
 
-        assertNull(manager.currentReasoningEffort())
+        assertEquals("high", manager.currentReasoningEffort())
         coVerify(exactly = 1) {
             settingsDataStore.setComposerSelectionForSession(
                 workspaceClient.workspace,
                 "session-1",
-                SessionComposerSelection(model = model, variant = null, pendingServerSync = true),
+                SessionComposerSelection(model = model, variant = "high", pendingServerSync = true),
             )
         }
     }
@@ -904,7 +900,7 @@ class ModelAgentManagerTest {
             settingsDataStore.setComposerSelectionForSession(
                 workspaceClient.workspace,
                 "session-1",
-                SessionComposerSelection(model = agentModel, variant = null, pendingServerSync = true),
+                SessionComposerSelection(model = agentModel, variant = "high", pendingServerSync = true),
             )
         }
     }

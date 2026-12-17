@@ -113,6 +113,86 @@ class ModelReasoningEffortsTest {
         assertEquals("100", control.selectionFor(100))
     }
 
+    @Test
+    fun `defaults an integer range to the maximum variant`() {
+        val model = ModelDto(
+            id = "DeepSeek-V4.1-Flash",
+            providerId = "local-vllm",
+            name = "DeepSeek",
+            effort = ModelEffortDto(
+                values = listOf("low", "medium", "high", "max"),
+                integer = ModelEffortRangeDto(min = 50, max = 100),
+                default = "high",
+                aliases = mapOf("medium" to 62)
+            ),
+            variants = buildJsonObject {
+                putJsonObject("low") {}
+                putJsonObject("medium") {}
+                putJsonObject("high") {}
+                putJsonObject("max") {}
+                for (value in 50..100) putJsonObject(value.toString()) {}
+            }
+        )
+
+        assertEquals("100", model.defaultMaxEffort())
+    }
+
+    @Test
+    fun `defaults named efforts to the highest advertised level`() {
+        val model = ModelDto(
+            id = "string-model",
+            providerId = "p",
+            name = "string",
+            effort = ModelEffortDto(values = listOf("low", "medium", "high", "max")),
+            variants = buildJsonObject {
+                putJsonObject("low") {}
+                putJsonObject("medium") {}
+                putJsonObject("high") {}
+                putJsonObject("max") {}
+            }
+        )
+
+        assertEquals("max", model.defaultMaxEffort())
+    }
+
+    @Test
+    fun `defaults legacy named variants by level order`() {
+        val model = ModelDto(
+            id = "legacy",
+            providerId = "p",
+            name = "legacy",
+            variants = buildJsonObject {
+                putJsonObject("medium") {}
+                putJsonObject("low") {}
+                putJsonObject("high") {}
+            }
+        )
+
+        assertEquals("high", model.defaultMaxEffort())
+    }
+
+    @Test
+    fun `falls back to the last variant when names are unknown`() {
+        val model = ModelDto(
+            id = "custom",
+            providerId = "p",
+            name = "custom",
+            variants = buildJsonObject {
+                putJsonObject("alpha") {}
+                putJsonObject("omega") {}
+            }
+        )
+
+        assertEquals("omega", model.defaultMaxEffort())
+    }
+
+    @Test
+    fun `returns null when a model has no efforts`() {
+        val model = ModelDto(id = "plain", providerId = "p", name = "plain")
+
+        assertEquals(null, model.defaultMaxEffort())
+    }
+
     private fun effortControl() = ModelEffortDto(
         values = listOf("low", "medium", "high", "max"),
         integer = ModelEffortRangeDto(min = 50, max = 100),
