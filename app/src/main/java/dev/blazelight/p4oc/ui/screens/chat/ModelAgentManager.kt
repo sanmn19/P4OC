@@ -10,6 +10,7 @@ import dev.blazelight.p4oc.data.remote.dto.AgentDto
 import dev.blazelight.p4oc.data.remote.dto.ModelDto
 import dev.blazelight.p4oc.data.remote.dto.ModelInput
 import dev.blazelight.p4oc.data.remote.dto.SessionModelDto
+import dev.blazelight.p4oc.data.remote.dto.defaultMaxEffort
 import dev.blazelight.p4oc.data.remote.dto.reasoningEfforts
 import dev.blazelight.p4oc.data.workspace.WorkspaceClient
 import dev.blazelight.p4oc.domain.model.OpenCodeEvent
@@ -157,6 +158,7 @@ class ModelAgentManager(
         if (persist || !hasPreferredSessionSelection()) {
             if (_selectedModel.value != model) _selectedReasoningEffort.value = null
             _selectedModel.value = model
+            reconcileReasoningEffort()
             selectedModelFromAgent = true
             selectedModelExplicitly = persist
             if (persist) {
@@ -213,6 +215,7 @@ class ModelAgentManager(
                     _providerNames.value = names
                     catalogLoaded = true
                     reconcileComposerSelection()
+                    reconcileReasoningEffort()
                 }
                 is ApiResult.Error -> {}
             }
@@ -224,6 +227,7 @@ class ModelAgentManager(
             _selectedReasoningEffort.value = null
         }
         _selectedModel.value = model
+        reconcileReasoningEffort()
         selectedModelFromAgent = false
         selectedModelExplicitly = true
         persistComposerSelection(
@@ -271,6 +275,21 @@ class ModelAgentManager(
         persistComposerSelection(acknowledged)
     }
 
+    private fun selectedModelDto(): ModelDto? {
+        val model = _selectedModel.value ?: return null
+        return _availableModels.value.find { (providerId, dto) ->
+            providerId == model.providerID && dto.id == model.modelID
+        }?.second
+    }
+
+    private fun reconcileReasoningEffort() {
+        val dto = selectedModelDto() ?: return
+        val supported = dto.reasoningEfforts()
+        val current = _selectedReasoningEffort.value
+        if (current != null && current in supported) return
+        _selectedReasoningEffort.value = dto.defaultMaxEffort()
+    }
+
     fun currentReasoningEffort(): String? {
         val model = _selectedModel.value
         val effort = _selectedReasoningEffort.value
@@ -279,7 +298,7 @@ class ModelAgentManager(
                 providerId == selected.providerID && dto.id == selected.modelID
             }?.second
         }
-        return effort?.takeIf { it in modelDto?.reasoningEfforts().orEmpty() }
+        return effort?.takeIf { it in modelDto?.reasoningEfforts().orEmpty() } ?: modelDto?.defaultMaxEffort()
     }
 
     fun toggleFavoriteModel(model: ModelInput) {
@@ -294,6 +313,7 @@ class ModelAgentManager(
             _selectedReasoningEffort.value = null
         }
         _selectedModel.value = model
+        reconcileReasoningEffort()
     }
 
     private fun reconcileComposerSelection() {
@@ -318,6 +338,7 @@ class ModelAgentManager(
         if (!selectedModelFromAgent && (!currentSelectionIsAvailable || _selectedModel.value == null)) {
             _selectedModel.value = catalogDefaultModel ?: catalogLastUsedModel
             _selectedReasoningEffort.value = null
+            reconcileReasoningEffort()
         }
         selectedModelExplicitly = false
     }
@@ -335,7 +356,12 @@ class ModelAgentManager(
         val availableEfforts = _availableModels.value.firstOrNull { (providerId, dto) ->
             providerId == selection.model.providerID && dto.id == selection.model.modelID
         }?.second?.reasoningEfforts().orEmpty()
-        val normalizedVariant = selection.variant?.takeIf { it in availableEfforts }
+        val normalizedVariant = selection.variant?.takeIf { it in availableEfforts } ?: _availableModels.value
+            .firstOrNull { (providerId, dto) ->
+                providerId == selection.model.providerID && dto.id == selection.model.modelID
+            }
+            ?.second
+            ?.defaultMaxEffort()
         _selectedModel.value = selection.model
         _selectedReasoningEffort.value = normalizedVariant
         selectedModelFromAgent = false
