@@ -175,6 +175,7 @@ private fun UserMessage(
 
             UserMessageBody(
                 text = text,
+                createdAt = messageWithParts.message.createdAt,
                 fileParts = content.fileParts,
                 isQueued = isQueued,
                 onForceSend = onForceSend,
@@ -263,8 +264,19 @@ private fun AssistantMessageContent(
             AssistantError(error, onProviderAuthRequired)
         }
 
-        if (assistant != null && (assistant.tokens.hasUsage() || assistant.cost > 0.0)) {
-            TokenUsageInfo(tokens = assistant.tokens, cost = assistant.cost)
+        assistant?.let { message ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("assistant_footer"),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (message.tokens.hasUsage() || message.cost > 0.0) {
+                    TokenUsageInfo(tokens = message.tokens, cost = message.cost)
+                }
+                MessageTimestamp(message.createdAt, Modifier.testTag("assistant_message_time"))
+            }
         }
     }
 }
@@ -480,23 +492,30 @@ private fun userMessageContent(messageWithParts: MessageWithParts): UserMessageC
 }
 
 /** Content of the user-message panel: the "you" label, the markdown body, attachments, state. */
-@Suppress("FunctionNaming")
+@Suppress("FunctionNaming", "LongParameterList")
 @Composable
 private fun UserMessageBody(
     text: String,
+    createdAt: Long,
     fileParts: List<Part.File>,
     isQueued: Boolean,
     onForceSend: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Text(
-            text = stringResource(R.string.chat_user_label),
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = LocalOpenCodeTheme.current.textMuted,
-            modifier = Modifier.padding(bottom = Spacing.xxs)
-        )
+        Row(
+            modifier = Modifier.padding(bottom = Spacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.chat_user_label),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = LocalOpenCodeTheme.current.textMuted,
+            )
+            MessageTimestamp(createdAt, Modifier.testTag("user_message_time"))
+        }
         if (text.isNotBlank()) {
             StreamingMarkdown(text = text, modifier = Modifier.fillMaxWidth())
         }
