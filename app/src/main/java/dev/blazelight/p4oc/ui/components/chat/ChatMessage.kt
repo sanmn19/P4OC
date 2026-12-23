@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -34,18 +36,14 @@ import dev.blazelight.p4oc.domain.model.*
 import dev.blazelight.p4oc.ui.components.TuiLoadingIndicator
 import dev.blazelight.p4oc.ui.components.toolwidgets.ToolGroupWidget
 import dev.blazelight.p4oc.ui.components.toolwidgets.ToolWidgetState
+import dev.blazelight.p4oc.ui.screens.chat.isVisibleAssistantText
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.SemanticColors
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-
-internal fun MessageWithParts.hasVisibleUserText(): Boolean =
-    message is Message.User && parts.any { part ->
-        (part is Part.Text && !part.synthetic && !part.ignored && part.text.isNotBlank()) ||
-            part is Part.File
-    }
+import kotlin.math.roundToInt
 
 @Composable
 @Suppress("LongParameterList", "FunctionNaming")
@@ -100,10 +98,16 @@ fun AssistantMessages(
     modifier: Modifier = Modifier,
     padTop: Boolean = true,
     padBottom: Boolean = true,
+    onTextAnchor: ((String, Int) -> Unit)? = null,
 ) {
+    val anchorRoot = remember { TextAnchorRoot() }
+    val measurer = remember(onTextAnchor) {
+        onTextAnchor?.let { TextAnchorMeasurer(anchorRoot, it) }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { anchorRoot.coords = it }
             .padding(
                 start = Spacing.hairline,
                 end = Spacing.hairline,
@@ -115,6 +119,7 @@ fun AssistantMessages(
         messagesWithParts.forEach { messageWithParts ->
             AssistantMessageContent(
                 messageWithParts = messageWithParts,
+                onTextPartPlaced = measurer,
                 onToolApprove = onToolApprove,
                 onToolDeny = onToolDeny,
                 onToolAlways = onToolAlways,
@@ -223,6 +228,7 @@ private fun RevertAction(
 @Suppress("LongParameterList", "FunctionNaming")
 private fun AssistantMessageContent(
     messageWithParts: MessageWithParts,
+    onTextPartPlaced: ((String, LayoutCoordinates) -> Unit)? = null,
     onToolApprove: (String) -> Unit,
     onToolDeny: (String) -> Unit,
     onToolAlways: (String) -> Unit,
@@ -263,7 +269,17 @@ private fun AssistantMessageContent(
                         onOpenSubSession = onOpenSubSession
                     )
                 }
-                is PartGroupItem.Other -> renderOtherPart(group.part)
+                is PartGroupItem.Other -> {
+                    val place = onTextPartPlaced
+                    val part = group.part
+                    if (place != null && part.isVisibleAssistantText()) {
+                        Box(
+                            Modifier.fillMaxWidth().onGloballyPositioned { place(part.id, it) }
+                        ) { renderOtherPart(part) }
+                    } else {
+                        renderOtherPart(part)
+                    }
+                }
             }
         }
 
@@ -807,6 +823,22 @@ private fun TokenUsageInfo(tokens: TokenUsage, cost: Double, modifier: Modifier 
                 style = MaterialTheme.typography.labelSmall,
                 color = theme.textMuted
             )
+        }
+    }
+}
+
+private class TextAnchorRoot {
+    var coords: LayoutCoordinates? = null
+}
+
+private class TextAnchorMeasurer(
+    private val root: TextAnchorRoot,
+    private val anchor: (String, Int) -> Unit,
+) : (String, LayoutCoordinates) -> Unit {
+    override fun invoke(partId: String, coords: LayoutCoordinates) {
+        val rootCoords = root.coords
+        if (rootCoords != null && rootCoords.isAttached && coords.isAttached) {
+            anchor(partId, rootCoords.localPositionOf(coords).y.roundToInt())
         }
     }
 }

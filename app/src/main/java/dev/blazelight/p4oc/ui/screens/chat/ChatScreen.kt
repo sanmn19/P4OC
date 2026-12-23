@@ -509,13 +509,13 @@ fun ChatScreen(
     val isAtBottom by remember(listState) {
         derivedStateOf { !listState.canScrollForward }
     }
-    val previousMessageIndex by remember(listState, messageBlocks, olderMessagesItemOffset) {
+    val textOffsets = remember(uiState.session?.id) { mutableStateMapOf<String, Int>() }
+    val previousAnchor by remember(listState, messageBlocks, olderMessagesItemOffset, textOffsets) {
         derivedStateOf {
-            val firstVisibleBlockIndex =
-                (listState.firstVisibleItemIndex - olderMessagesItemOffset).coerceAtMost(messageBlocks.size)
-            previousMessageBlockIndex(
-                blocks = messageBlocks,
-                firstVisibleBlockIndex = firstVisibleBlockIndex,
+            val anchors = navigationAnchors(messageBlocks, textOffsets)
+            previousMessageAnchor(
+                anchors = anchors,
+                firstVisibleBlockIndex = listState.firstVisibleItemIndex - olderMessagesItemOffset,
                 firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
             )
         }
@@ -958,6 +958,9 @@ fun ChatScreen(
                                 CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
                                     MessageBlockView(
                                         block = block,
+                                        onTextAnchor = { partId, offset ->
+                                            if (textOffsets[partId] != offset) textOffsets[partId] = offset
+                                        },
                                         onToolApprove = { viewModel.respondToPermission(it, "once") },
                                         onToolDeny = { viewModel.respondToPermission(it, "reject") },
                                         onToolAlways = { viewModel.respondToPermission(it, "always") },
@@ -1083,29 +1086,35 @@ fun ChatScreen(
                 }
 
                 ChatJumpNavigationButtons(
-                    showPrevious = previousMessageIndex != null,
+                    showPrevious = previousAnchor != null,
                     showNext = !isAtBottom,
                     hasNewContent = scrollRestorationState.hasNewContentWhileAway,
                     onPrevious = {
-                        previousMessageIndex?.let { blockIndex ->
+                        previousAnchor?.let { anchor ->
                             coroutineScope.launch {
                                 scrollRestorationState.onJumpToMessage()
-                                listState.scrollToItem(blockIndex + olderMessagesItemOffset)
+                                listState.scrollToMessageAnchor(anchor, textOffsets, olderMessagesItemOffset)
                             }
                         }
                     },
                     onNext = {
+                        val anchors = navigationAnchors(messageBlocks, textOffsets)
                         val firstVisibleBlockIndex = listState.firstVisibleItemIndex - olderMessagesItemOffset
-                        when (val target = nextMessageNavigation(messageBlocks, firstVisibleBlockIndex)) {
-                            is NextMessageNavigation.Message -> coroutineScope.launch {
+                        val anchor = nextMessageAnchor(
+                            anchors = anchors,
+                            firstVisibleBlockIndex = firstVisibleBlockIndex,
+                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                        )
+                        if (anchor != null) {
+                            coroutineScope.launch {
                                 scrollRestorationState.onJumpToMessage()
-                                listState.scrollToItem(target.blockIndex + olderMessagesItemOffset)
+                                listState.scrollToMessageAnchor(anchor, textOffsets, olderMessagesItemOffset)
                             }
-                            NextMessageNavigation.EndOfLastMessage -> coroutineScope.launch {
+                        } else {
+                            coroutineScope.launch {
                                 scrollRestorationState.onJumpToBottom()
                                 listState.scrollChatToBottom()
                             }
-                            NextMessageNavigation.None -> Unit
                         }
                     },
                     modifier = Modifier
@@ -1529,6 +1538,27 @@ private fun EmptyChatView(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             color = theme.textMuted
         )
+    }
+}
+
+private suspend fun LazyListState.scrollToMessageAnchor(
+    anchor: MessageAnchor,
+    partOffsets: Map<String, Int>,
+    olderMessagesItemOffset: Int,
+) {
+    val index = anchor.blockIndex + olderMessagesItemOffset
+    if (index !in 0 until layoutInfo.totalItemsCount) return
+    val partId = anchor.partId
+    val known = partId?.let { partOffsets[it] }
+    if (partId == null) {
+        scrollToItem(index)
+    } else if (known != null) {
+        scrollToItem(index, known)
+    } else {
+        scrollToItem(index)
+        withFrameNanos { }
+        withFrameNanos { }
+        partOffsets[partId]?.takeIf { it > 0 }?.let { scrollToItem(index, it) }
     }
 }
 

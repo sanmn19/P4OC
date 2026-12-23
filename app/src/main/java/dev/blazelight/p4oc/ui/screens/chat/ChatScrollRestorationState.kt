@@ -14,45 +14,64 @@ internal enum class InitialTailDecision {
     NoContent
 }
 
-internal fun MessageBlock.isNavigationTarget(): Boolean = when (this) {
-    is MessageBlock.UserBlock -> message.hasVisibleUserText()
-    is MessageBlock.AssistantBlock -> messages.isNotEmpty()
+internal data class MessageAnchor(
+    val blockIndex: Int,
+    val partId: String? = null,
+    val offsetPx: Int = 0,
+)
+
+/** User messages and every normal assistant text part, in reading order. */
+internal fun navigationAnchors(
+    blocks: List<MessageBlock>,
+    partOffsets: Map<String, Int>,
+): List<MessageAnchor> = buildList {
+    blocks.forEachIndexed { blockIndex, block ->
+        when (block) {
+            is MessageBlock.UserBlock -> if (block.message.hasVisibleUserText()) {
+                add(MessageAnchor(blockIndex = blockIndex))
+            }
+            is MessageBlock.AssistantBlock -> block.messages.forEach { message ->
+                message.parts.forEach { part ->
+                    if (part.isVisibleAssistantText()) {
+                        add(
+                            MessageAnchor(
+                                blockIndex = blockIndex,
+                                partId = part.id,
+                                offsetPx = partOffsets[part.id] ?: 0,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
-/** Current message when partially scrolled, otherwise the previous one; null at the top. */
-internal fun previousMessageBlockIndex(
-    blocks: List<MessageBlock>,
+private const val ANCHOR_TOLERANCE_PX = 2
+
+internal fun previousMessageAnchor(
+    anchors: List<MessageAnchor>,
     firstVisibleBlockIndex: Int,
     firstVisibleItemScrollOffset: Int,
-): Int? {
-    val fallback = blocks.indices.lastOrNull { blocks[it].isNavigationTarget() }
-    val currentIsTarget = blocks.getOrNull(firstVisibleBlockIndex)?.isNavigationTarget() == true
-    val candidate = when {
-        blocks.isEmpty() || firstVisibleBlockIndex < 0 -> null
-        firstVisibleBlockIndex >= blocks.size -> fallback
-        firstVisibleItemScrollOffset > 0 && currentIsTarget -> firstVisibleBlockIndex
-        else -> firstVisibleBlockIndex - 1
+): MessageAnchor? {
+    if (anchors.isEmpty() || firstVisibleBlockIndex < 0) return null
+    return anchors.lastOrNull { anchor ->
+        val earlierBlock = anchor.blockIndex < firstVisibleBlockIndex
+        val earlierInBlock = anchor.blockIndex == firstVisibleBlockIndex &&
+            anchor.offsetPx < firstVisibleItemScrollOffset - ANCHOR_TOLERANCE_PX
+        earlierBlock || earlierInBlock
     }
-    var index = candidate
-    while (index != null && index >= 0 && !blocks[index].isNavigationTarget()) index--
-    return index?.takeIf { it >= 0 }
 }
 
-internal sealed class NextMessageNavigation {
-    data class Message(val blockIndex: Int) : NextMessageNavigation()
-    object EndOfLastMessage : NextMessageNavigation()
-    object None : NextMessageNavigation()
-}
-
-/** Start of the next message, or the end of the last message when none follows. */
-internal fun nextMessageNavigation(
-    blocks: List<MessageBlock>,
+internal fun nextMessageAnchor(
+    anchors: List<MessageAnchor>,
     firstVisibleBlockIndex: Int,
-): NextMessageNavigation {
-    if (blocks.isEmpty()) return NextMessageNavigation.None
-    val start = if (firstVisibleBlockIndex < 0) 0 else firstVisibleBlockIndex + 1
-    val next = (start until blocks.size).firstOrNull { blocks[it].isNavigationTarget() }
-    return if (next != null) NextMessageNavigation.Message(next) else NextMessageNavigation.EndOfLastMessage
+    firstVisibleItemScrollOffset: Int,
+): MessageAnchor? = anchors.firstOrNull { anchor ->
+    val laterBlock = anchor.blockIndex > firstVisibleBlockIndex
+    val laterInBlock = anchor.blockIndex == firstVisibleBlockIndex &&
+        anchor.offsetPx > firstVisibleItemScrollOffset + ANCHOR_TOLERANCE_PX
+    laterBlock || laterInBlock
 }
 
 internal class ChatScrollRestorationState(
