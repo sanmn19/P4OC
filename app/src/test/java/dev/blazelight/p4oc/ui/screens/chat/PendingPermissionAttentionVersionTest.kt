@@ -64,7 +64,8 @@ class PendingPermissionAttentionVersionTest {
             )
         )
 
-        assertEquals(0, pendingPermissionBlockIndex(blocks, setOf("call_pending")))
+        assertEquals(1, pendingPermissionBlockIndex(blocks, setOf("call_pending")))
+        assertEquals(0, pendingPermissionBlockIndex(blocks, setOf("call_old")))
     }
 
     @Test

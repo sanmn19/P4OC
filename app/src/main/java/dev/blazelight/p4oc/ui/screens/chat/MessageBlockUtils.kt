@@ -20,7 +20,11 @@ internal sealed class MessageBlock {
         val revertMessageId: String? = null,
         val isQueued: Boolean = false,
     ) : MessageBlock()
-    data class AssistantBlock(val messages: List<MessageWithParts>) : MessageBlock()
+    data class AssistantBlock(
+        val messages: List<MessageWithParts>,
+        val firstInRun: Boolean = true,
+        val lastInRun: Boolean = true,
+    ) : MessageBlock()
 }
 
 /**
@@ -47,13 +51,15 @@ internal fun groupMessagesIntoBlocks(messages: List<MessageWithParts>, isBusy: B
             )
             i++
         } else {
-            // Collect consecutive assistant messages
-            val assistantMessages = mutableListOf<MessageWithParts>()
-            while (i < messages.size && messages[i].message is Message.Assistant) {
-                assistantMessages.add(messages[i])
-                i++
-            }
-            blocks.add(MessageBlock.AssistantBlock(assistantMessages))
+            // Each assistant message is its own navigation target; run flags keep block spacing.
+            blocks.add(
+                MessageBlock.AssistantBlock(
+                    messages = listOf(current),
+                    firstInRun = blocks.lastOrNull() !is MessageBlock.AssistantBlock,
+                    lastInRun = messages.getOrNull(i + 1)?.message !is Message.Assistant,
+                )
+            )
+            i++
         }
     }
 
@@ -129,6 +135,8 @@ internal fun MessageBlockView(
         is MessageBlock.AssistantBlock -> {
             AssistantMessages(
                 messagesWithParts = block.messages,
+                padTop = block.firstInRun,
+                padBottom = block.lastInRun,
                 onToolApprove = onToolApprove,
                 onToolDeny = onToolDeny,
                 onToolAlways = onToolAlways,

@@ -36,18 +36,18 @@ import dev.blazelight.p4oc.ui.theme.Spacing
 @Suppress("LongParameterList", "FunctionNaming")
 fun ChatJumpNavigationButtons(
     showPrevious: Boolean,
-    showBottom: Boolean,
+    showNext: Boolean,
     hasNewContent: Boolean,
     onPrevious: () -> Unit,
-    onBottom: () -> Unit,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalOpenCodeTheme.current
-    val previousDescription = stringResource(R.string.cd_jump_to_previous_user_message)
-    val bottomDescription = stringResource(R.string.cd_jump_to_bottom)
+    val previousDescription = stringResource(R.string.cd_jump_to_previous_message)
+    val nextDescription = stringResource(R.string.cd_jump_to_next_message)
 
     AnimatedVisibility(
-        visible = showPrevious || showBottom,
+        visible = showPrevious || showNext,
         enter = fadeIn() + slideInVertically { it },
         exit = fadeOut() + slideOutVertically { it },
         modifier = modifier,
@@ -63,14 +63,14 @@ fun ChatJumpNavigationButtons(
                     onClick = onPrevious,
                     containerColor = theme.backgroundElement,
                     contentColor = theme.textMuted,
-                    testTag = "jump_to_previous_user_button",
+                    testTag = "jump_to_previous_message_button",
                 )
             }
-            if (showBottom) {
+            if (showNext) {
                 ChatJumpNavigationButton(
                     glyph = "↓",
-                    description = bottomDescription,
-                    onClick = onBottom,
+                    description = nextDescription,
+                    onClick = onNext,
                     containerColor = if (hasNewContent) theme.accent else theme.backgroundElement,
                     contentColor = if (hasNewContent) theme.background else theme.textMuted,
                     testTag = "jump_to_bottom_button",

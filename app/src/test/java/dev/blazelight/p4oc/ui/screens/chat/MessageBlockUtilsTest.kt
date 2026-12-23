@@ -12,17 +12,22 @@ import org.junit.Test
 class MessageBlockUtilsTest {
 
     @Test
-    fun groupMessagesIntoBlocks_preservesConsecutiveAssistantMessagesSeparately() {
+    fun groupMessagesIntoBlocks_keepsEachAssistantMessageAsItsOwnBlock() {
         val first = assistantMessageWithText(id = "assistant-1", text = "first")
         val second = assistantMessageWithText(id = "assistant-2", text = "second")
 
         val blocks = groupMessagesIntoBlocks(listOf(first, second))
 
-        assertEquals(1, blocks.size)
-        val block = blocks.single() as MessageBlock.AssistantBlock
-        assertEquals(listOf("assistant-1", "assistant-2"), block.messages.map { it.message.id })
-        assertSame(first.message, block.messages[0].message)
-        assertSame(second.message, block.messages[1].message)
+        assertEquals(2, blocks.size)
+        val firstBlock = blocks[0] as MessageBlock.AssistantBlock
+        val secondBlock = blocks[1] as MessageBlock.AssistantBlock
+        assertEquals(listOf(first), firstBlock.messages)
+        assertEquals(listOf(second), secondBlock.messages)
+        assertSame(first.message, firstBlock.messages[0].message)
+        assertEquals(true, firstBlock.firstInRun)
+        assertEquals(false, firstBlock.lastInRun)
+        assertEquals(false, secondBlock.firstInRun)
+        assertEquals(true, secondBlock.lastInRun)
     }
 
     @Test

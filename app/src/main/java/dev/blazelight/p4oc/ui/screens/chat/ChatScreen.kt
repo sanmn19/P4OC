@@ -509,11 +509,11 @@ fun ChatScreen(
     val isAtBottom by remember(listState) {
         derivedStateOf { !listState.canScrollForward }
     }
-    val previousUserBlockIndex by remember(listState, messageBlocks, olderMessagesItemOffset) {
+    val previousMessageIndex by remember(listState, messageBlocks, olderMessagesItemOffset) {
         derivedStateOf {
             val firstVisibleBlockIndex =
                 (listState.firstVisibleItemIndex - olderMessagesItemOffset).coerceAtMost(messageBlocks.size)
-            previousUserMessageBlockIndex(
+            previousMessageBlockIndex(
                 blocks = messageBlocks,
                 firstVisibleBlockIndex = firstVisibleBlockIndex,
                 firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
@@ -1083,21 +1083,29 @@ fun ChatScreen(
                 }
 
                 ChatJumpNavigationButtons(
-                    showPrevious = previousUserBlockIndex != null,
-                    showBottom = !isAtBottom,
+                    showPrevious = previousMessageIndex != null,
+                    showNext = !isAtBottom,
                     hasNewContent = scrollRestorationState.hasNewContentWhileAway,
                     onPrevious = {
-                        previousUserBlockIndex?.let { blockIndex ->
+                        previousMessageIndex?.let { blockIndex ->
                             coroutineScope.launch {
-                                scrollRestorationState.onJumpToPreviousUser()
+                                scrollRestorationState.onJumpToMessage()
                                 listState.scrollToItem(blockIndex + olderMessagesItemOffset)
                             }
                         }
                     },
-                    onBottom = {
-                        coroutineScope.launch {
-                            scrollRestorationState.onJumpToBottom()
-                            listState.scrollChatToBottom()
+                    onNext = {
+                        val firstVisibleBlockIndex = listState.firstVisibleItemIndex - olderMessagesItemOffset
+                        when (val target = nextMessageNavigation(messageBlocks, firstVisibleBlockIndex)) {
+                            is NextMessageNavigation.Message -> coroutineScope.launch {
+                                scrollRestorationState.onJumpToMessage()
+                                listState.scrollToItem(target.blockIndex + olderMessagesItemOffset)
+                            }
+                            NextMessageNavigation.EndOfLastMessage -> coroutineScope.launch {
+                                scrollRestorationState.onJumpToBottom()
+                                listState.scrollChatToBottom()
+                            }
+                            NextMessageNavigation.None -> Unit
                         }
                     },
                     modifier = Modifier
