@@ -81,84 +81,6 @@ class ChatScrollRestorationTest {
     }
 
     @Test
-    fun previousJumpsToPreviousMessageOfEitherRole() {
-        val blocks = listOf(
-            userBlock("user-1"),
-            assistantBlock("assistant-1"),
-            userBlock("user-2"),
-            assistantBlock("assistant-2"),
-        )
-
-        assertEquals(2, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 3, firstVisibleItemScrollOffset = 0))
-        assertEquals(1, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 2, firstVisibleItemScrollOffset = 0))
-        assertEquals(0, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 1, firstVisibleItemScrollOffset = 0))
-        assertNull(previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 0, firstVisibleItemScrollOffset = 0))
-    }
-
-    @Test
-    fun partiallyScrolledMessageSnapsToItsStartThenPrevious() {
-        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"), userBlock("user-2"))
-
-        assertEquals(2, previousMessageBlockIndex(blocks, 2, 1))
-        assertEquals(1, previousMessageBlockIndex(blocks, 2, 0))
-        assertEquals(1, previousMessageBlockIndex(blocks, 1, 50))
-    }
-
-    @Test
-    fun previousFromTrailingRowsTargetsLastMessage() {
-        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
-
-        assertEquals(1, previousMessageBlockIndex(blocks, blocks.size, 37))
-        assertNull(previousMessageBlockIndex(blocks, -1, 0))
-        assertNull(previousMessageBlockIndex(emptyList(), 0, 0))
-    }
-
-    @Test
-    fun previousSkipsInvisibleUserRecords() {
-        val blocks = listOf(
-            userBlock("user-1"),
-            assistantBlock("assistant-1"),
-            userBlock("blank-user", text = " \n\t"),
-            userBlock("ignored-user", ignored = true),
-            userBlock("synthetic-user", synthetic = true),
-        )
-
-        assertEquals(1, previousMessageBlockIndex(blocks, 4, 1))
-        assertEquals(1, previousMessageBlockIndex(blocks, blocks.size, 0))
-    }
-
-    @Test
-    fun nextMovesToNextMessageStartOfEitherRole() {
-        val blocks = listOf(
-            userBlock("user-1"),
-            assistantBlock("assistant-1"),
-            userBlock("user-2"),
-            assistantBlock("assistant-2"),
-        )
-
-        assertEquals(NextMessageNavigation.Message(1), nextMessageNavigation(blocks, 0))
-        assertEquals(NextMessageNavigation.Message(2), nextMessageNavigation(blocks, 1))
-        assertEquals(NextMessageNavigation.Message(3), nextMessageNavigation(blocks, 2))
-        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, 3))
-    }
-
-    @Test
-    fun nextFromOlderMessagesHeaderTargetsFirstMessage() {
-        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
-
-        assertEquals(NextMessageNavigation.Message(0), nextMessageNavigation(blocks, -1))
-    }
-
-    @Test
-    fun nextAtLastMessageOrAfterMessagesScrollsToTheEnd() {
-        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
-
-        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, 1))
-        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, blocks.size))
-        assertEquals(NextMessageNavigation.None, nextMessageNavigation(emptyList(), 0))
-    }
-
-    @Test
     fun jumpToMessageDisablesTailFollowingWithoutClearingNewContent() {
         val state = ChatScrollRestorationState(
             shouldFollowTail = true,
@@ -239,6 +161,82 @@ class ChatScrollRestorationTest {
         assertFalse(state.shouldFollowTail)
     }
 
+    @Test
+    fun navigationAnchorsIncludeUserMessagesAndNormalAssistantText() {
+        val mixed = assistantBlockWithParts(
+            id = "assistant-mixed",
+            parts = listOf(
+                Part.Reasoning(id = "r", sessionID = "session-1", messageID = "assistant-mixed", text = "thinking"),
+                Part.Text(id = "text-1", sessionID = "session-1", messageID = "assistant-mixed", text = "answer"),
+                Part.Text(id = "text-blank", sessionID = "session-1", messageID = "assistant-mixed", text = " "),
+                Part.Text(
+                    id = "text-ignored",
+                    sessionID = "session-1",
+                    messageID = "assistant-mixed",
+                    text = "hidden",
+                    ignored = true,
+                ),
+                Part.Text(id = "text-2", sessionID = "session-1", messageID = "assistant-mixed", text = "more"),
+            ),
+        )
+        val blocks = listOf(userBlock("user-1"), assistantReasoningBlock("assistant-reasoning"), mixed)
+
+        assertEquals(
+            listOf(
+                MessageAnchor(0),
+                MessageAnchor(2, "text-1", 120),
+                MessageAnchor(2, "text-2", 240),
+            ),
+            navigationAnchors(blocks, mapOf("text-1" to 120, "text-2" to 240)),
+        )
+    }
+
+    @Test
+    fun previousAndNextStepBetweenAnchors() {
+        val anchors = listOf(
+            MessageAnchor(0),
+            MessageAnchor(1, "a1", 100),
+            MessageAnchor(2, "a2", 80),
+            MessageAnchor(4, "a4", 50),
+        )
+
+        // Aligned at a1: previous is the user message, next is the following AI text.
+        assertEquals(MessageAnchor(0), previousMessageAnchor(anchors, 1, 100))
+        assertEquals(MessageAnchor(2, "a2", 80), nextMessageAnchor(anchors, 1, 100))
+        // Scrolled past a1's text: previous snaps back to it; next continues forward.
+        assertEquals(MessageAnchor(1, "a1", 100), previousMessageAnchor(anchors, 1, 400))
+        assertEquals(MessageAnchor(2, "a2", 80), nextMessageAnchor(anchors, 1, 400))
+        // Before a2's text (reasoning/header at the top): next targets a2, previous is a1.
+        assertEquals(MessageAnchor(1, "a1", 100), previousMessageAnchor(anchors, 2, 10))
+        assertEquals(MessageAnchor(2, "a2", 80), nextMessageAnchor(anchors, 2, 10))
+        // At the last anchor: next is null (scroll to the end); previous is the one before.
+        assertEquals(MessageAnchor(2, "a2", 80), previousMessageAnchor(anchors, 4, 50))
+        assertNull(nextMessageAnchor(anchors, 4, 50))
+        // After all messages: previous is the last anchor, next is null.
+        assertEquals(MessageAnchor(4, "a4", 50), previousMessageAnchor(anchors, 5, 0))
+        assertNull(nextMessageAnchor(anchors, 5, 0))
+        // Before the first message: no previous; next is the first anchor.
+        assertNull(previousMessageAnchor(anchors, -1, 0))
+        assertEquals(MessageAnchor(0), nextMessageAnchor(anchors, -1, 0))
+    }
+
+    @Test
+    fun navigationAnchorsIgnoreReasoningOnlyAndInvisibleUserBlocks() {
+        val blocks = listOf(
+            assistantReasoningBlock("r1"),
+            assistantReasoningBlock("r2"),
+            userBlock("blank", text = " "),
+            userBlock("synthetic", synthetic = true),
+            userBlock("ignored", ignored = true),
+        )
+
+        val anchors = navigationAnchors(blocks, emptyMap())
+
+        assertTrue(anchors.isEmpty())
+        assertNull(previousMessageAnchor(anchors, blocks.size, 0))
+        assertNull(nextMessageAnchor(anchors, 0, 0))
+    }
+
     private fun userBlock(
         id: String,
         text: String = id,
@@ -266,7 +264,20 @@ class ChatScrollRestorationTest {
         ),
     )
 
-    private fun assistantBlock(id: String = "assistant"): MessageBlock.AssistantBlock =
+    private fun assistantReasoningBlock(id: String): MessageBlock.AssistantBlock =
+        assistantBlockWithParts(
+            id = id,
+            parts = listOf(
+                Part.Reasoning(
+                    id = "part-$id",
+                    sessionID = "session-1",
+                    messageID = id,
+                    text = "thinking",
+                ),
+            ),
+        )
+
+    private fun assistantBlockWithParts(id: String, parts: List<Part>): MessageBlock.AssistantBlock =
         MessageBlock.AssistantBlock(
             messages = listOf(
                 MessageWithParts(
@@ -282,14 +293,7 @@ class ChatScrollRestorationTest {
                         cost = 0.0,
                         tokens = TokenUsage(input = 0, output = 0),
                     ),
-                    parts = listOf(
-                        Part.Text(
-                            id = "part-$id",
-                            sessionID = "session-1",
-                            messageID = id,
-                            text = id,
-                        ),
-                    ),
+                    parts = parts,
                 ),
             ),
         )

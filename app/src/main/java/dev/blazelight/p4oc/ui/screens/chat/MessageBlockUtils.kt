@@ -14,6 +14,9 @@ import dev.blazelight.p4oc.ui.components.toolwidgets.ToolWidgetState
  * Sealed class representing a block of messages for display.
  * User messages are their own block. Consecutive assistant messages are merged.
  */
+internal fun Part.isVisibleAssistantText(): Boolean =
+    this is Part.Text && !synthetic && !ignored && text.isNotBlank()
+
 internal sealed class MessageBlock {
     data class UserBlock(
         val message: MessageWithParts,
@@ -111,6 +114,7 @@ internal fun MessageBlockView(
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
     onRevert: ((String) -> Unit)? = null,
     onForceSendQueued: ((String) -> Unit)? = null,
+    onTextAnchor: ((String, Int) -> Unit)? = null,
 ) {
     when (block) {
         is MessageBlock.UserBlock -> {
@@ -135,6 +139,7 @@ internal fun MessageBlockView(
         is MessageBlock.AssistantBlock -> {
             AssistantMessages(
                 messagesWithParts = block.messages,
+                onTextAnchor = onTextAnchor,
                 padTop = block.firstInRun,
                 padBottom = block.lastInRun,
                 onToolApprove = onToolApprove,
