@@ -14,33 +14,45 @@ internal enum class InitialTailDecision {
     NoContent
 }
 
-internal fun previousUserMessageBlockIndex(
+internal fun MessageBlock.isNavigationTarget(): Boolean = when (this) {
+    is MessageBlock.UserBlock -> message.hasVisibleUserText()
+    is MessageBlock.AssistantBlock -> messages.isNotEmpty()
+}
+
+/** Current message when partially scrolled, otherwise the previous one; null at the top. */
+internal fun previousMessageBlockIndex(
     blocks: List<MessageBlock>,
     firstVisibleBlockIndex: Int,
     firstVisibleItemScrollOffset: Int,
 ): Int? {
-    var targetIndex: Int? = null
-    if (firstVisibleBlockIndex in 0..blocks.size) {
-        val firstVisibleBlock = blocks.getOrNull(firstVisibleBlockIndex)
-        val partiallyVisibleUser =
-            firstVisibleItemScrollOffset > 0 &&
-                firstVisibleBlock is MessageBlock.UserBlock &&
-                firstVisibleBlock.message.hasVisibleUserText()
-        var index = when {
-            partiallyVisibleUser -> firstVisibleBlockIndex
-            firstVisibleBlockIndex == blocks.size -> blocks.lastIndex
-            else -> firstVisibleBlockIndex - 1
-        }
-
-        while (index >= 0 && targetIndex == null) {
-            val block = blocks[index]
-            if (block is MessageBlock.UserBlock && block.message.hasVisibleUserText()) {
-                targetIndex = index
-            }
-            index--
-        }
+    val fallback = blocks.indices.lastOrNull { blocks[it].isNavigationTarget() }
+    val currentIsTarget = blocks.getOrNull(firstVisibleBlockIndex)?.isNavigationTarget() == true
+    val candidate = when {
+        blocks.isEmpty() || firstVisibleBlockIndex < 0 -> null
+        firstVisibleBlockIndex >= blocks.size -> fallback
+        firstVisibleItemScrollOffset > 0 && currentIsTarget -> firstVisibleBlockIndex
+        else -> firstVisibleBlockIndex - 1
     }
-    return targetIndex
+    var index = candidate
+    while (index != null && index >= 0 && !blocks[index].isNavigationTarget()) index--
+    return index?.takeIf { it >= 0 }
+}
+
+internal sealed class NextMessageNavigation {
+    data class Message(val blockIndex: Int) : NextMessageNavigation()
+    object EndOfLastMessage : NextMessageNavigation()
+    object None : NextMessageNavigation()
+}
+
+/** Start of the next message, or the end of the last message when none follows. */
+internal fun nextMessageNavigation(
+    blocks: List<MessageBlock>,
+    firstVisibleBlockIndex: Int,
+): NextMessageNavigation {
+    if (blocks.isEmpty()) return NextMessageNavigation.None
+    val start = if (firstVisibleBlockIndex < 0) 0 else firstVisibleBlockIndex + 1
+    val next = (start until blocks.size).firstOrNull { blocks[it].isNavigationTarget() }
+    return if (next != null) NextMessageNavigation.Message(next) else NextMessageNavigation.EndOfLastMessage
 }
 
 internal class ChatScrollRestorationState(
@@ -83,7 +95,7 @@ internal class ChatScrollRestorationState(
         hasNewContentWhileAway = false
     }
 
-    fun onJumpToPreviousUser() {
+    fun onJumpToMessage() {
         shouldFollowTail = false
     }
 

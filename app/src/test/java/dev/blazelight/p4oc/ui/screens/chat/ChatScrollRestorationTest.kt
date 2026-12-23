@@ -4,6 +4,7 @@ import dev.blazelight.p4oc.domain.model.Message
 import dev.blazelight.p4oc.domain.model.MessageWithParts
 import dev.blazelight.p4oc.domain.model.ModelRef
 import dev.blazelight.p4oc.domain.model.Part
+import dev.blazelight.p4oc.domain.model.TokenUsage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,170 +81,91 @@ class ChatScrollRestorationTest {
     }
 
     @Test
-    fun assistantAnchorFindsNearestPrecedingUserBlock() {
+    fun previousJumpsToPreviousMessageOfEitherRole() {
         val blocks = listOf(
             userBlock("user-1"),
-            assistantBlock(),
+            assistantBlock("assistant-1"),
             userBlock("user-2"),
-            assistantBlock(),
+            assistantBlock("assistant-2"),
         )
 
-        assertEquals(
-            2,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = 3,
-                firstVisibleItemScrollOffset = 400,
-            ),
-        )
+        assertEquals(2, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 3, firstVisibleItemScrollOffset = 0))
+        assertEquals(1, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 2, firstVisibleItemScrollOffset = 0))
+        assertEquals(0, previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 1, firstVisibleItemScrollOffset = 0))
+        assertNull(previousMessageBlockIndex(blocks, firstVisibleBlockIndex = 0, firstVisibleItemScrollOffset = 0))
     }
 
     @Test
-    fun partiallyScrolledUserSnapsToCurrentUserAndAlignedUserMovesEarlier() {
-        val blocks = listOf(
-            userBlock("user-1"),
-            assistantBlock(),
-            userBlock("user-2"),
-        )
+    fun partiallyScrolledMessageSnapsToItsStartThenPrevious() {
+        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"), userBlock("user-2"))
 
-        assertEquals(
-            2,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = 2,
-                firstVisibleItemScrollOffset = 1,
-            ),
-        )
-        assertEquals(
-            0,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = 2,
-                firstVisibleItemScrollOffset = 0,
-            ),
-        )
+        assertEquals(2, previousMessageBlockIndex(blocks, 2, 1))
+        assertEquals(1, previousMessageBlockIndex(blocks, 2, 0))
+        assertEquals(1, previousMessageBlockIndex(blocks, 1, 50))
     }
 
     @Test
-    fun repeatedNavigationWalksBackwardThroughUserBlocks() {
-        val blocks = listOf(
-            userBlock("user-1"),
-            assistantBlock(),
-            userBlock("user-2"),
-            assistantBlock(),
-            userBlock("user-3"),
-        )
+    fun previousFromTrailingRowsTargetsLastMessage() {
+        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
 
-        val newest = checkNotNull(previousUserMessageBlockIndex(blocks, blocks.size, 0))
-        val middle = checkNotNull(previousUserMessageBlockIndex(blocks, newest, 0))
-        val oldest = checkNotNull(previousUserMessageBlockIndex(blocks, middle, 0))
-
-        assertEquals(4, newest)
-        assertEquals(2, middle)
-        assertEquals(0, oldest)
-        assertNull(previousUserMessageBlockIndex(blocks, oldest, 0))
+        assertEquals(1, previousMessageBlockIndex(blocks, blocks.size, 37))
+        assertNull(previousMessageBlockIndex(blocks, -1, 0))
+        assertNull(previousMessageBlockIndex(emptyList(), 0, 0))
     }
 
     @Test
-    fun virtualTrailingAnchorFindsLatestUserBeforePendingRows() {
+    fun previousSkipsInvisibleUserRecords() {
         val blocks = listOf(
             userBlock("user-1"),
-            assistantBlock(),
-        )
-
-        assertEquals(
-            0,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = blocks.size,
-                firstVisibleItemScrollOffset = 37,
-            ),
-        )
-    }
-
-    @Test
-    fun partiallyScrolledInvisibleUserSkipsToPreviousVisibleUser() {
-        val blocks = listOf(
-            userBlock("user-1"),
+            assistantBlock("assistant-1"),
             userBlock("blank-user", text = " \n\t"),
             userBlock("ignored-user", ignored = true),
             userBlock("synthetic-user", synthetic = true),
         )
 
-        assertEquals(
-            0,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = 3,
-                firstVisibleItemScrollOffset = 1,
-            ),
-        )
+        assertEquals(1, previousMessageBlockIndex(blocks, 4, 1))
+        assertEquals(1, previousMessageBlockIndex(blocks, blocks.size, 0))
     }
 
     @Test
-    fun virtualTrailingAnchorSkipsEveryKindOfInvisibleUserRecord() {
+    fun nextMovesToNextMessageStartOfEitherRole() {
         val blocks = listOf(
             userBlock("user-1"),
-            assistantBlock(),
-            userBlock("synthetic-user", synthetic = true),
-            userBlock("ignored-user", ignored = true),
-            userBlock("blank-user", text = "   "),
+            assistantBlock("assistant-1"),
+            userBlock("user-2"),
+            assistantBlock("assistant-2"),
         )
 
-        assertEquals(
-            0,
-            previousUserMessageBlockIndex(
-                blocks = blocks,
-                firstVisibleBlockIndex = blocks.size,
-                firstVisibleItemScrollOffset = 37,
-            ),
-        )
-        assertNull(
-            previousUserMessageBlockIndex(
-                blocks = blocks.drop(2),
-                firstVisibleBlockIndex = blocks.size - 2,
-                firstVisibleItemScrollOffset = 0,
-            ),
-        )
+        assertEquals(NextMessageNavigation.Message(1), nextMessageNavigation(blocks, 0))
+        assertEquals(NextMessageNavigation.Message(2), nextMessageNavigation(blocks, 1))
+        assertEquals(NextMessageNavigation.Message(3), nextMessageNavigation(blocks, 2))
+        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, 3))
     }
 
     @Test
-    fun invalidHeaderAndNoUserAnchorsHaveNoTarget() {
-        val blocksWithUser = listOf(userBlock("user-1"), assistantBlock())
-        val assistantOnly = listOf(assistantBlock(), assistantBlock())
+    fun nextFromOlderMessagesHeaderTargetsFirstMessage() {
+        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
 
-        assertNull(
-            previousUserMessageBlockIndex(
-                blocksWithUser,
-                firstVisibleBlockIndex = -1,
-                firstVisibleItemScrollOffset = 0,
-            ),
-        )
-        assertNull(
-            previousUserMessageBlockIndex(
-                blocksWithUser,
-                firstVisibleBlockIndex = blocksWithUser.size + 1,
-                firstVisibleItemScrollOffset = 0,
-            ),
-        )
-        assertNull(previousUserMessageBlockIndex(assistantOnly, assistantOnly.size, 0))
-        assertNull(
-            previousUserMessageBlockIndex(
-                emptyList(),
-                firstVisibleBlockIndex = 0,
-                firstVisibleItemScrollOffset = 0,
-            ),
-        )
+        assertEquals(NextMessageNavigation.Message(0), nextMessageNavigation(blocks, -1))
     }
 
     @Test
-    fun jumpToPreviousUserDisablesTailFollowingWithoutClearingNewContent() {
+    fun nextAtLastMessageOrAfterMessagesScrollsToTheEnd() {
+        val blocks = listOf(userBlock("user-1"), assistantBlock("assistant-1"))
+
+        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, 1))
+        assertEquals(NextMessageNavigation.EndOfLastMessage, nextMessageNavigation(blocks, blocks.size))
+        assertEquals(NextMessageNavigation.None, nextMessageNavigation(emptyList(), 0))
+    }
+
+    @Test
+    fun jumpToMessageDisablesTailFollowingWithoutClearingNewContent() {
         val state = ChatScrollRestorationState(
             shouldFollowTail = true,
             hasNewContentWhileAway = true,
         )
 
-        state.onJumpToPreviousUser()
+        state.onJumpToMessage()
 
         assertFalse(state.shouldFollowTail)
         assertTrue(state.hasNewContentWhileAway)
@@ -344,6 +266,31 @@ class ChatScrollRestorationTest {
         ),
     )
 
-    private fun assistantBlock(): MessageBlock.AssistantBlock =
-        MessageBlock.AssistantBlock(messages = emptyList())
+    private fun assistantBlock(id: String = "assistant"): MessageBlock.AssistantBlock =
+        MessageBlock.AssistantBlock(
+            messages = listOf(
+                MessageWithParts(
+                    message = Message.Assistant(
+                        id = id,
+                        sessionID = "session-1",
+                        createdAt = 1L,
+                        parentID = "user-1",
+                        providerID = "provider-1",
+                        modelID = "model-1",
+                        mode = "build",
+                        agent = "general",
+                        cost = 0.0,
+                        tokens = TokenUsage(input = 0, output = 0),
+                    ),
+                    parts = listOf(
+                        Part.Text(
+                            id = "part-$id",
+                            sessionID = "session-1",
+                            messageID = id,
+                            text = id,
+                        ),
+                    ),
+                ),
+            ),
+        )
 }

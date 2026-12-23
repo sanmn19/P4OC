@@ -97,12 +97,19 @@ fun AssistantMessages(
     onProviderAuthRequired: ((String) -> Unit)? = null,
     defaultToolWidgetState: ToolWidgetState = ToolWidgetState.COMPACT,
     pendingPermissionsByCallId: Map<String, Permission> = emptyMap(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    padTop: Boolean = true,
+    padBottom: Boolean = true,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.hairline, vertical = Spacing.xs),
+            .padding(
+                start = Spacing.hairline,
+                end = Spacing.hairline,
+                top = if (padTop) Spacing.xs else 0.dp,
+                bottom = if (padBottom) Spacing.xs else 0.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(Spacing.hairline)
     ) {
         messagesWithParts.forEach { messageWithParts ->
