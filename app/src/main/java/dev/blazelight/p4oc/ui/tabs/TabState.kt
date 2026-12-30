@@ -33,6 +33,9 @@ data class TabState(
      */
     val sessionTitle: String? = null,
 
+    /** True when the bound session is a side chat rather than a main chat. */
+    val sessionIsSidechat: Boolean = false,
+
     /** Workspace key owned by this tab. Null is reserved for legacy recovery. */
     val workspaceKey: WorkspaceKey? = null,
 
@@ -58,6 +61,7 @@ class TabInstance(
     val id: String get() = state.id
     val sessionId: String? get() = state.sessionId
     val sessionTitle: String? get() = state.sessionTitle
+    val sessionIsSidechat: Boolean get() = state.sessionIsSidechat
     val workspaceKey: WorkspaceKey? get() = state.workspaceKey
     val serverRef: ServerRef? get() = state.serverRef
     val serverEndpointKey: String? get() = state.serverRef?.endpointKey
@@ -80,8 +84,18 @@ class TabInstance(
         }
     }
 
-    fun withSessionId(sessionId: String?, sessionTitle: String? = null): TabInstance {
-        return withState(state.copy(sessionId = sessionId, sessionTitle = sessionTitle))
+    fun withSessionId(
+        sessionId: String?,
+        sessionTitle: String? = null,
+        isSidechat: Boolean = false,
+    ): TabInstance {
+        return withState(
+            state.copy(
+                sessionId = sessionId,
+                sessionTitle = sessionTitle,
+                sessionIsSidechat = isSidechat,
+            ),
+        )
     }
 
     fun withServerRef(serverRef: ServerRef?): TabInstance {
@@ -96,6 +110,7 @@ class TabInstance(
                 workspaceRevision = state.workspaceRevision + 1,
                 sessionId = null,
                 sessionTitle = null,
+                sessionIsSidechat = false,
             ),
         )
     }

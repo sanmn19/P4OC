@@ -4,6 +4,7 @@ import dev.blazelight.p4oc.core.datastore.PersistedTab
 import dev.blazelight.p4oc.core.datastore.PersistedTabState
 import dev.blazelight.p4oc.core.datastore.PersistedWorkspaceKey
 import dev.blazelight.p4oc.core.notification.NotificationRoute
+import dev.blazelight.p4oc.data.sidechat.SideChatState
 import dev.blazelight.p4oc.domain.server.ServerRef
 import dev.blazelight.p4oc.domain.server.WorkspaceKey
 import dev.blazelight.p4oc.ui.navigation.Screen
@@ -27,7 +28,9 @@ import kotlinx.coroutines.flow.update
  * Compose/NavController references — those are created inside the
  * HorizontalPager page composition scope.
  */
-class TabManager {
+class TabManager(
+    private val sideChatState: SideChatState? = null,
+) {
 
     private val _tabs = MutableStateFlow<List<TabInstance>>(emptyList())
     val tabs: StateFlow<List<TabInstance>> = _tabs.asStateFlow()
@@ -102,8 +105,18 @@ class TabManager {
         val tabIndex = currentTabs.indexOfFirst { it.id == tabId }
 
         if (tabIndex == -1) return
-        if (currentTabs[tabIndex].isPinnedHome) return
+        val closing = currentTabs[tabIndex]
+        if (closing.isPinnedHome) return
 
+        val closingSessionId = closing.sessionId
+        val closingEndpointKey = closing.serverRef?.endpointKey
+        if (closingSessionId != null && closingEndpointKey != null) {
+            val isSideChat = closing.sessionIsSidechat ||
+                sideChatState?.isSideChat(closingEndpointKey, closingSessionId) == true
+            if (isSideChat) {
+                sideChatState?.hide(closingEndpointKey, closingSessionId)
+            }
+        }
         val isActive = _activeTabId.value == tabId
 
         // Remove the tab
@@ -188,11 +201,16 @@ class TabManager {
         serverRef?.endpointKey == route.serverRef.endpointKey &&
             (sessionId == route.sessionId || startRoute.substringBefore('?') == chatRoute)
 
-    fun updateTabSession(tabId: String, sessionId: String?, sessionTitle: String? = null) {
+    fun updateTabSession(
+        tabId: String,
+        sessionId: String?,
+        sessionTitle: String? = null,
+        isSidechat: Boolean = false,
+    ) {
         _tabs.update { tabs ->
             tabs.map { tab ->
                 if (tab.id == tabId) {
-                    tab.withSessionId(sessionId, sessionTitle)
+                    tab.withSessionId(sessionId, sessionTitle, isSidechat)
                 } else {
                     tab
                 }
