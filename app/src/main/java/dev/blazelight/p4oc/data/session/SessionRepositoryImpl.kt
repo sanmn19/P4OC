@@ -1130,8 +1130,11 @@ class SessionRepositoryImpl(
         synchronized(recentlyResolvedQuestionIds) { recentlyResolvedQuestionIds.clear() }
     }
 
-    suspend fun createSession(title: String?): WorkspaceSession {
-        val dto = client.createSession(CreateSessionRequest(title = title))
+    suspend fun createSession(title: String?): WorkspaceSession =
+        createSession(CreateSessionRequest(title = title))
+
+    suspend fun createSession(request: CreateSessionRequest): WorkspaceSession {
+        val dto = client.createSession(request)
         val session = SessionMapper.mapToDomain(dto)
         val workspaceSession = workspaceSession(session)
         upsert(workspaceSession)
