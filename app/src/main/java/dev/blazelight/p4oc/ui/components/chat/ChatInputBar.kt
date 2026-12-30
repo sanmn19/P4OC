@@ -147,6 +147,7 @@ fun ChatInputBar(
     onRetryCommands: () -> Unit = {},
     onCommandSelected: (Command) -> Unit = {},
     requestFocus: Boolean = false,
+    focusRequestId: Long = 0,
     isActiveTab: Boolean = true,
     onComposerFocusChanged: (Boolean) -> Unit = {},
     promptHistory: List<String> = emptyList(),
@@ -200,6 +201,17 @@ fun ChatInputBar(
         if (initialFocusState.shouldAttempt(requestFocus, isActiveTab) && isAttached) {
             focusRequester.requestFocus()
         }
+    }
+
+    // Quote actions bump focusRequestId to bring focus back to the composer. Zero is the
+    // default (no request), so only a new positive token triggers focus; the token is marked
+    // handled so rotation/tab changes do not re-focus an already-served request.
+    var handledFocusRequestId by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(focusRequestId, isActiveTab, isAttached) {
+        if (focusRequestId <= 0L || focusRequestId == handledFocusRequestId) return@LaunchedEffect
+        if (!isActiveTab || !isAttached) return@LaunchedEffect
+        focusRequester.requestFocus()
+        handledFocusRequestId = focusRequestId
     }
 
     // Determine button state
