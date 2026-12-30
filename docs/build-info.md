@@ -1,5 +1,15 @@
 # Build info
 
+## 0.19.0 (31)
+
+- Date: 2026-12-29 23:01 PST
+- Branch: build/0.19.0
+- Commit: 9147a11
+- APK: /private/var/folders/2g/y0szl8p53cs137_3tbdpz0jw0000gn/T/opencode/p4oc-a2a/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 99fdfbf1256f2b04543139d750bab8e5bc704a21bb0e2ef5ae374181867d6407
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.19.0-a2a-debug.apk
+- Debug SHA-256: 98b08c23d1848353830c16c14135dca91bb8ea14dc29c2cfc12bb930deb161a3
+
 ## 0.18.0 (24)
 
 - Date: 2026-12-15 19:26 PST
