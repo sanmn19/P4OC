@@ -237,6 +237,7 @@ fun ChatScreen(
     val subagents by viewModel.subagents.collectAsStateWithLifecycle()
     val runningScripts by viewModel.runningScripts.collectAsStateWithLifecycle()
     var showRunningScripts by remember { mutableStateOf(false) }
+    var showAgentMessaging by remember { mutableStateOf(false) }
     // A missed terminal event leaves the chat "in progress" forever; ask the server while busy.
     LaunchedEffect(uiState.isBusy) {
         while (uiState.isBusy) {
@@ -702,6 +703,11 @@ fun ChatScreen(
                 onMoveToBackground = onNavigateBack,
                 runningScriptCount = runningScripts.size,
                 onRunningScripts = { showRunningScripts = true },
+                supportsAgentMessaging = viewModel.supportsAgentMessaging,
+                onMessageAgent = {
+                    viewModel.agentMessagingManager.open()
+                    showAgentMessaging = true
+                },
                 onVoiceMode = startVoiceMode,
                 branchName = branchName,
                 todoCount = if (viewModel.supportsSessionTodos) {
@@ -1269,6 +1275,13 @@ fun ChatScreen(
         )
     }
 
+    if (showAgentMessaging) {
+        AgentMessageDialog(
+            manager = viewModel.agentMessagingManager,
+            onDismiss = { showAgentMessaging = false },
+        )
+    }
+
     showRevertDialog?.let { messageId ->
         TuiConfirmDialog(
             onDismissRequest = { showRevertDialog = null },
@@ -1345,6 +1358,8 @@ private fun ChatTopBar(
     onMoveToBackground: () -> Unit = {},
     runningScriptCount: Int = 0,
     onRunningScripts: () -> Unit = {},
+    supportsAgentMessaging: Boolean = false,
+    onMessageAgent: () -> Unit = {},
     onVoiceMode: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
@@ -1450,6 +1465,16 @@ private fun ChatTopBar(
                                 showOverflow = false
                                 onMoveToBackground()
                             }
+                        )
+                    }
+                    if (supportsAgentMessaging) {
+                        TuiDropdownMenuItem(
+                            text = "⇄ ${stringResource(R.string.agent_message_action)}",
+                            onClick = {
+                                showOverflow = false
+                                onMessageAgent()
+                            },
+                            modifier = Modifier.testTag("chat_message_agent_action"),
                         )
                     }
                     TuiDropdownMenuItem(

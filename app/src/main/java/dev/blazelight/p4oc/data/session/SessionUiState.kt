@@ -20,6 +20,7 @@ data class SessionUiState(
     val todos: List<Todo> = emptyList(),
     val error: MessageError? = null,
     val responseCompletedToken: Long = 0L,
+    val agentMessageToken: Long = 0L,
 )
 
 fun SessionUiState.presence(

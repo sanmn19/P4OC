@@ -271,6 +271,11 @@ class SessionRepositoryImpl(
             requestMessageEventRefresh(event.sessionID)
             return
         }
+        if (event is OpenCodeEvent.AgentMessageReceived) {
+            updateSession(event.sessionID) { it.copy(agentMessageToken = it.agentMessageToken + 1) }
+            requestMessageEventRefresh(event.sessionID)
+            return
+        }
         settledSessionId(event)?.let(::requestPostIdleReconcile)
         if (event is OpenCodeEvent.LocationShutdown) {
             if (event.directory == null || client.workspace.directory == null ||
@@ -1798,6 +1803,7 @@ class SessionRepositoryImpl(
         is OpenCodeEvent.SessionCompacted,
         is OpenCodeEvent.SessionError,
         is OpenCodeEvent.MessageRefreshRequested,
+        is OpenCodeEvent.AgentMessageReceived,
         -> true
         // Streamed deltas are never replayed into the catalog; buffering them would evict real events.
         else -> false

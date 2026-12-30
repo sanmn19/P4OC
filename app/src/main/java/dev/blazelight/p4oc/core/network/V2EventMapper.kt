@@ -7,11 +7,13 @@ import dev.blazelight.p4oc.domain.model.MessageError
 import dev.blazelight.p4oc.domain.model.OpenCodeEvent
 import dev.blazelight.p4oc.domain.model.Permission
 import dev.blazelight.p4oc.domain.model.SessionStatus
+import dev.blazelight.p4oc.domain.model.stripAgentMessageHeader
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -89,6 +91,7 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
         else -> if (type.startsWith("session.")) mapSessionEvent(type, data, sessionID) else null
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun mapSessionEvent(
         type: String,
         data: JsonObject,
@@ -105,6 +108,7 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
         }
         type == "session.execution.succeeded" || type == "session.execution.interrupted" ->
             sessionID?.let { OpenCodeEvent.SessionIdle(it) }
+        type == "session.synthetic" -> mapSyntheticEvent(data, sessionID)
         type in SESSION_REFRESH_TYPES -> sessionID?.let {
             OpenCodeEvent.SessionRefreshRequested(it)
         }
@@ -113,6 +117,26 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
         }
         else -> null
     }
+
+    private fun mapSyntheticEvent(data: JsonObject, sessionID: String?): OpenCodeEvent? =
+        sessionID?.let { id ->
+            val metadata = data.objectValue("metadata")
+            if (metadata?.string("source") == "agent-message") {
+                val sender = metadata.objectValue("sender")
+                val description = data.string("description")
+                OpenCodeEvent.AgentMessageReceived(
+                    sessionID = id,
+                    senderAgent = sender?.string("agent")?.takeIf(String::isNotBlank) ?: "agent",
+                    text = stripAgentMessageHeader(data.string("text").orEmpty()).trim()
+                        .ifBlank { description.orEmpty() },
+                    senderSessionID = sender?.string("sessionID")?.takeIf(String::isNotBlank),
+                    urgent = (metadata["urgent"] as? JsonPrimitive)?.booleanOrNull == true,
+                    description = description,
+                )
+            } else {
+                OpenCodeEvent.MessageRefreshRequested(id)
+            }
+        }
 
     private fun mapContentEvent(
         type: String,
@@ -268,7 +292,6 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
             "session.inbox.enqueued",
             "session.inbox.cancelled",
             "session.inbox.delivery.changed",
-            "session.synthetic",
             "session.step.started",
             "session.step.streamed",
             "session.step.ended",

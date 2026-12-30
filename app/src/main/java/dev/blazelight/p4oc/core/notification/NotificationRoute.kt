@@ -16,6 +16,7 @@ enum class NotificationKind(val wireName: String) {
     Permission("permission"),
     Question("question"),
     Completion("completion"),
+    AgentMessage("agent_message"),
 }
 
 object NotificationRouteCodec {

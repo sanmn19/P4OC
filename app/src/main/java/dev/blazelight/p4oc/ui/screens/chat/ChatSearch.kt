@@ -2,6 +2,7 @@ package dev.blazelight.p4oc.ui.screens.chat
 
 import dev.blazelight.p4oc.domain.model.MessageWithParts
 import dev.blazelight.p4oc.domain.model.Part
+import dev.blazelight.p4oc.domain.model.agentMessage
 
 /**
  * A search hit inside the open conversation: the LazyColumn block index that
@@ -19,6 +20,12 @@ internal data class ChatSearchMatch(
  * sub-task prompts. Binary/structural parts (files, patches, snapshots) are skipped.
  */
 internal fun MessageWithParts.searchableText(): String = buildString {
+    val agent = agentMessage()
+    if (agent != null) {
+        append(agent.senderAgent).append('\n')
+        append(agent.text).append('\n')
+        return@buildString
+    }
     parts.forEach { part ->
         when (part) {
             is Part.Text -> append(part.text).append('\n')

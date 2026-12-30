@@ -112,7 +112,9 @@ class MessageMapper {
             system = dto.system,
             tools = dto.tools?.let { jsonObj ->
                 jsonObj.mapValues { (_, v) -> v.toString().toBooleanStrictOrNull() ?: false }
-            }
+            },
+            metadata = dto.metadata,
+            description = dto.description
         )
         else -> Message.Assistant(
             id = dto.id,

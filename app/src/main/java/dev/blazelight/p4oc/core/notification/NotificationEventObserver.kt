@@ -98,6 +98,7 @@ class NotificationEventObserver constructor(
             is OpenCodeEvent.PermissionRequested -> handlePermission(scopedEvent, event)
             is OpenCodeEvent.QuestionAsked -> handleQuestion(scopedEvent, event)
             is OpenCodeEvent.FormRefreshRequested -> handleForm(scopedEvent, event)
+            is OpenCodeEvent.AgentMessageReceived -> handleAgentMessage(scopedEvent, event)
             is OpenCodeEvent.SessionStatusChanged -> handleStatus(scopedEvent, event)
             is OpenCodeEvent.SessionIdle -> complete(scopedEvent.route(event.sessionID))
             is OpenCodeEvent.Connected -> catchUpMissedCompletions()
@@ -133,6 +134,7 @@ class NotificationEventObserver constructor(
             is OpenCodeEvent.PermissionRequested,
             is OpenCodeEvent.QuestionAsked,
             is OpenCodeEvent.FormRefreshRequested,
+            is OpenCodeEvent.AgentMessageReceived,
             is OpenCodeEvent.SessionStatusChanged,
             is OpenCodeEvent.SessionIdle,
             -> NotificationDiagnostics.record("event ${event::class.simpleName}")
@@ -220,6 +222,34 @@ class NotificationEventObserver constructor(
                 workspaceKey = scopedEvent.workspaceKey,
                 sessionTitle = pending?.sessionTitle,
                 question = pending?.question,
+            )
+        }
+    }
+
+    private fun handleAgentMessage(scopedEvent: ScopedEvent, event: OpenCodeEvent.AgentMessageReceived) {
+        if (!cachedSettings.enabled) {
+            NotificationDiagnostics.record("agent message skipped: setting off")
+            return
+        }
+        if (!shouldDeliverAgentMessage(routingModeFor(scopedEvent.serverRef))) {
+            NotificationDiagnostics.record("agent message skipped: routing off")
+            return
+        }
+        vibrateForNotification()
+        scope.launch {
+            val sessionTitle = serverConnectionRegistry.sessionTitle(
+                serverRef = scopedEvent.serverRef,
+                workspaceKey = scopedEvent.workspaceKey,
+                sessionId = event.sessionID,
+            )
+            notificationHelper.showAgentMessageNotification(
+                sessionId = event.sessionID,
+                serverRef = scopedEvent.serverRef,
+                workspaceKey = scopedEvent.workspaceKey,
+                sessionTitle = sessionTitle,
+                senderAgent = event.senderAgent,
+                body = event.text,
+                urgent = event.urgent,
             )
         }
     }
@@ -346,6 +376,10 @@ internal fun shouldEmitCompletionFeedback(settings: NotificationSettings): Boole
 
 /** Awaiting-input (permission/question) notifications: delivered unless the server is routed Off. */
 internal fun shouldDeliverAwaitingInput(mode: NotificationRoutingMode): Boolean =
+    mode != NotificationRoutingMode.Off
+
+/** Agent-message notifications are session-directed mentions: delivered unless routed Off. */
+internal fun shouldDeliverAgentMessage(mode: NotificationRoutingMode): Boolean =
     mode != NotificationRoutingMode.Off
 
 /** Turn-complete notifications: only the All routing mode delivers them (Mentions/Off suppress). */

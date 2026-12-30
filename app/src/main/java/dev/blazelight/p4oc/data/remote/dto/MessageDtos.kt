@@ -32,7 +32,9 @@ data class MessageInfoDto(
     val finish: String? = null,
     val mode: String? = null,
     val system: String? = null,
-    val tools: JsonObject? = null
+    val tools: JsonObject? = null,
+    val description: String? = null,
+    val metadata: JsonObject? = null
 )
 
 @Serializable

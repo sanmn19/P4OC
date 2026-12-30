@@ -1,5 +1,7 @@
 package dev.blazelight.p4oc.core.network
 
+import dev.blazelight.p4oc.data.remote.dto.AgentDeliveryDto
+import dev.blazelight.p4oc.data.remote.dto.AgentSessionDto
 import dev.blazelight.p4oc.data.remote.dto.MessageErrorDto
 import dev.blazelight.p4oc.data.remote.dto.MessageInfoDto
 import dev.blazelight.p4oc.data.remote.dto.MessageTimeDto
@@ -79,6 +81,26 @@ internal class V2SessionDtoMapper(json: Json) {
     fun number(objectValue: JsonObject, key: String): Double? = fields.number(objectValue, key)
 
     fun cursor(objectValue: JsonObject, direction: String): String? = fields.cursor(objectValue, direction)
+
+    fun toAgentSessionDto(element: JsonElement): AgentSessionDto {
+        val info = fields.requireObject(element, "agent session")
+        return AgentSessionDto(
+            sessionID = fields.requiredString(info, "sessionID", "agent session"),
+            agent = fields.requiredString(info, "agent", "agent session"),
+            directory = fields.string(info, "directory"),
+            title = fields.string(info, "title"),
+            status = fields.requiredString(info, "status", "agent session"),
+            lastActive = fields.numberLong(info, "lastActive") ?: 0L,
+        )
+    }
+
+    fun toAgentDeliveryDto(element: JsonElement): AgentDeliveryDto {
+        val info = fields.requireObject(element, "agent delivery")
+        return AgentDeliveryDto(
+            target = fields.requiredString(info, "target", "agent delivery"),
+            delivery = fields.requiredString(info, "delivery", "agent delivery"),
+        )
+    }
 }
 
 private class V2SessionJson {
@@ -240,6 +262,8 @@ private class V2SessionMessageMapper(
                 tokens = (message["tokens"] as? JsonObject)?.let { json.decodeFromJsonElement<TokenUsageDto>(it) },
                 error = (message["error"] as? JsonObject)?.let(::toMessageErrorDto),
                 finish = fields.string(message, "finish"),
+                description = fields.string(message, "description"),
+                metadata = message["metadata"] as? JsonObject,
             ),
             parts = parts,
         )
