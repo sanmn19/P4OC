@@ -64,6 +64,7 @@ internal class V2WorkspaceOpenCodeApi(
     private val json: Json,
 ) : V2WorkspaceApiBase(next, http) {
     internal val forms = V2Forms(http, json)
+    internal val shells = V2Shells(http, json)
 
     private val dtoMapper = V2WorkspaceDtoMapper(v2Json)
 

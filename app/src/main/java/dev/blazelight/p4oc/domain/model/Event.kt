@@ -46,6 +46,9 @@ sealed class OpenCodeEvent {
 
     /** V2 events carry IDs and deltas, not a complete legacy Session snapshot. */
     data class SessionRefreshRequested(val sessionID: String, val removed: Boolean = false) : OpenCodeEvent()
+
+    /** V2 shell lifecycle changes (`shell.created`, `shell.exited`, `shell.deleted`). */
+    data class ShellRefreshRequested(val directory: String?) : OpenCodeEvent()
     data class SessionStatusChanged(val sessionID: String, val status: SessionStatus) : OpenCodeEvent()
     data class SessionDiff(val sessionID: String, val diffs: List<FileDiff>) : OpenCodeEvent()
     data class SessionError(val sessionID: String?, val error: MessageError?) : OpenCodeEvent()

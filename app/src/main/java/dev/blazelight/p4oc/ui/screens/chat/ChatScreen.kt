@@ -236,6 +236,7 @@ fun ChatScreen(
     }
     val subagents by viewModel.subagents.collectAsStateWithLifecycle()
     val runningScripts by viewModel.runningScripts.collectAsStateWithLifecycle()
+    val backgroundProcesses by viewModel.backgroundProcesses.collectAsStateWithLifecycle()
     var showRunningScripts by remember { mutableStateOf(false) }
     var showAgentMessaging by remember { mutableStateOf(false) }
     // A missed terminal event leaves the chat "in progress" forever; ask the server while busy.
@@ -447,11 +448,15 @@ fun ChatScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, isActiveTab) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && isActiveTab) viewModel.refreshPendingForms()
+            if (event == Lifecycle.Event.ON_RESUME && isActiveTab) {
+                viewModel.refreshPendingForms()
+                viewModel.refreshBackgroundProcesses()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (isActiveTab && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             viewModel.refreshPendingForms()
+            viewModel.refreshBackgroundProcesses()
         }
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -743,6 +748,10 @@ fun ChatScreen(
                         thickness = Sizing.strokeThin
                     )
                     uiState.runNotice?.let { notice -> RunNoticeBanner(notice) }
+                    BackgroundProcessStrip(
+                        processes = backgroundProcesses,
+                        onStop = viewModel::stopBackgroundProcess,
+                    )
                     ModelAgentSelectorBar(
                         availableAgents = availableAgents,
                         selectedAgent = selectedAgent,

@@ -88,6 +88,7 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
         "permission.replied" -> mapPermissionReply(data, sessionID)
         in FORM_EVENT_TYPES -> mapFormEvent(data, sessionID)
         "filesystem.changed" -> mapFilesystemChange(data)
+        in SHELL_EVENT_TYPES -> OpenCodeEvent.ShellRefreshRequested(directory)
         else -> if (type.startsWith("session.")) mapSessionEvent(type, data, sessionID) else null
     }
 
@@ -320,5 +321,11 @@ internal class V2EventMapper(private val json: Json, private val legacyMapper: E
         )
         val MCP_CHANGE_EVENT_TYPES = setOf("mcp.status.changed", "mcp.resources.changed")
         val FORM_EVENT_TYPES = setOf("form.created", "form.replied", "form.cancelled")
+        val SHELL_EVENT_TYPES = setOf(
+            "shell.created",
+            "shell.exited",
+            "shell.deleted",
+            "experimental.job.updated",
+        )
     }
 }
