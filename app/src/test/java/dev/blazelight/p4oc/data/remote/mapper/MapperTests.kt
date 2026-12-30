@@ -104,6 +104,25 @@ class SessionMapperTest {
         assertNull(session.summary)
         assertNull(session.shareUrl)
         assertNull(session.revert)
+        assertNull(session.metadata)
+    }
+
+    @Test
+    fun `maps SessionDto metadata object`() {
+        val metadata = buildJsonObject { put("sidechat", true) }
+        val dto = SessionDto(
+            id = "sess-3",
+            projectID = "proj-3",
+            directory = "/repo",
+            parentID = "sess-parent",
+            title = "Side chat",
+            time = TimeDto(created = 100L),
+            metadata = metadata
+        )
+
+        val session = SessionMapper.mapToDomain(dto)
+
+        assertEquals(metadata, session.metadata)
     }
 
     @Test
