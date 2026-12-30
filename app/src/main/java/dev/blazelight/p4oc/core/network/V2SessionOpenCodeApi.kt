@@ -120,8 +120,9 @@ internal class V2SessionOpenCodeApi(
         directory: String?,
         workspace: String?,
     ): SessionDto {
-        if (request.title == null && request.metadata == null && request.archived == null) {
-            throw IOException("OpenCode v2 session update requires a title, metadata, or archive change")
+        if (request.archived != null) unsupported("update session", "v2 session archival is server-managed")
+        if (request.title == null && request.metadata == null) {
+            throw IOException("OpenCode v2 session update requires a title or metadata change")
         }
         val body = buildJsonObject {
             request.title?.let { put("title", it) }

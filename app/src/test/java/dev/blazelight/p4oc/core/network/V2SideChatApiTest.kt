@@ -150,6 +150,31 @@ class V2SideChatApiTest {
     }
 
     @Test
+    fun `update session rejects archived updates as unsupported`() = runTest {
+        var calls = 0
+        val api = api {
+            calls++
+            "{}"
+        }
+
+        var failure: IOException? = null
+        try {
+            api.updateSession(
+                id = "ses_side",
+                request = UpdateSessionRequest(archived = true),
+                directory = "/repo",
+                workspace = null,
+            )
+        } catch (e: IOException) {
+            failure = e
+        }
+
+        assertTrue(failure != null)
+        assertTrue(failure?.message.orEmpty().contains("archival"))
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun `create session without parent still sends location`() = runTest {
         var captured: Request? = null
         val api = api { request ->
