@@ -38,8 +38,8 @@ android {
         applicationId = "dev.blazelight.p4oc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.19.0"
+        versionCode = 32
+        versionName = "0.19.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
