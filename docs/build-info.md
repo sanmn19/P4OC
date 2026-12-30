@@ -1,5 +1,15 @@
 # Build info
 
+## 0.19.1 (32)
+
+- Date: 2026-12-29 23:26 PST
+- Branch: build/0.19.1
+- Commit: 1f9dcf6
+- APK: /private/var/folders/2g/y0szl8p53cs137_3tbdpz0jw0000gn/T/opencode/p4oc-filter-build/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 6ad2ff0bf92fa1ec4b44eea2055ded959dcc924bcd1e30e0481195987e0f26a7
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.19.1-filter-debug.apk
+- Debug SHA-256: dbd27dad7ed50b52fd9cf3199ebe7e5ae6119f2ec7bc00f4a47708534b6ac701
+
 ## 0.19.0 (31)
 
 - Date: 2026-12-29 23:01 PST
