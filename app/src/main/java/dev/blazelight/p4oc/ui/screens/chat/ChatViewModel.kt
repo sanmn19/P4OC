@@ -102,6 +102,14 @@ class ChatViewModel constructor(
         val startedAt: Long,
     )
 
+    /** A background shell command still running for this chat. */
+    data class BackgroundProcess(
+        val id: String,
+        val command: String,
+        val startedAt: Long?,
+        val stopping: Boolean,
+    )
+
     data class SubagentStatus(
         val sessionId: String,
         val title: String,
@@ -376,6 +384,20 @@ class ChatViewModel constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(VOICE_MODEL_SUBSCRIPTION_MS), emptyList())
 
+    private val backgroundProcessesManager = BackgroundProcessesManager(
+        workspaceClient = workspaceClient,
+        scope = viewModelScope,
+        sessionId = sessionId,
+    )
+
+    /** Background shell commands still running for this chat, ready for the pinned composer strip. */
+    val backgroundProcesses: StateFlow<List<BackgroundProcess>> = combine(
+        backgroundProcessesManager.shells,
+        backgroundProcessesManager.stoppingIds,
+    ) { shells, stopping ->
+        buildBackgroundProcesses(shells, stopping)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(VOICE_MODEL_SUBSCRIPTION_MS), emptyList())
+
     private val repositorySessionState: StateFlow<dev.blazelight.p4oc.data.session.SessionUiState> =
         sessionRepository.sessionUiState(SessionId(sessionId))
 
@@ -456,6 +478,7 @@ class ChatViewModel constructor(
         serverConnectionRegistry?.let { registry ->
             observeCommandCatalogEvents(registry)
             observeV2FormEvents(registry)
+            observeShellEvents(registry)
         }
     }
 
@@ -508,6 +531,17 @@ class ChatViewModel constructor(
                 }
                 .debounce(COMMAND_CATALOG_REFRESH_DEBOUNCE_MS)
                 .collect { refreshPendingForms() }
+        }
+    }
+
+    private fun observeShellEvents(registry: ServerConnectionRegistry) {
+        viewModelScope.launch {
+            registry.events(workspaceClient.workspace.server)
+                .filter { scopedEvent ->
+                    scopedEvent.event is OpenCodeEvent.ShellRefreshRequested &&
+                        scopedEvent.affectsCatalogIn(workspaceClient.workspace, workspaceClient.generation)
+                }
+                .collect { refreshBackgroundProcesses() }
         }
     }
 
@@ -685,8 +719,12 @@ class ChatViewModel constructor(
         modelAgentManager.loadModels()
         observeEvents()
         refreshPendingForms()
+        refreshBackgroundProcesses()
         viewModelScope.launch {
-            connectionState.filter { it.isConnected }.collect { refreshPendingForms() }
+            connectionState.filter { it.isConnected }.collect {
+                refreshPendingForms()
+                refreshBackgroundProcesses()
+            }
         }
         loadVcsInfo()
     }
@@ -704,6 +742,7 @@ class ChatViewModel constructor(
         _hasUnreadResponse.value = false
         _hasUnreadAgentMessage.value = false
         refreshPendingForms()
+        refreshBackgroundProcesses()
     }
 
     fun markInactive() {
@@ -1346,6 +1385,16 @@ class ChatViewModel constructor(
                 }
             }
         }
+    }
+
+    /** Reconcile running background shells after opening, returning, reconnecting, or shell events. */
+    fun refreshBackgroundProcesses() {
+        backgroundProcessesManager.refresh()
+    }
+
+    /** Stop one running background shell; the row shows "Stopping…" until the server confirms it gone. */
+    fun stopBackgroundProcess(shellId: String) {
+        backgroundProcessesManager.stop(shellId)
     }
 
     /** Reconcile v2-only pending forms after opening or returning to this session. */

@@ -33,6 +33,8 @@
     <string name="chat_run_failed">Run failed</string>
     <string name="chat_run_provider_rejected">The provider rejected this turn. The chat may be too long, the model may not support these tools, or the model name may be stale. Compact the chat or switch models.</string>
     <string name="chat_compact_action">Compact chat</string>
+    <string name="chat_background_process_stop">Stop</string>
+    <string name="chat_background_process_stopping">Stopping…</string>
     <string name="server_update_available">OpenCode server %1$s is available</string>
     <string name="server_updated">OpenCode server updated to %1$s</string>
     <string name="home_title">Home</string>

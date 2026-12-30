@@ -5,6 +5,7 @@ package dev.blazelight.p4oc.data.workspace
 import dev.blazelight.p4oc.core.network.ConnectionState
 import dev.blazelight.p4oc.core.network.OpenCodeApi
 import dev.blazelight.p4oc.core.network.V2FormInfo
+import dev.blazelight.p4oc.core.network.V2ShellInfo
 import dev.blazelight.p4oc.core.network.V2WorkspaceOpenCodeApi
 import dev.blazelight.p4oc.data.remote.dto.AddMcpServerRequest
 import dev.blazelight.p4oc.data.remote.dto.AgentDeliveryDto
@@ -346,6 +347,21 @@ class WorkspaceClient(
     suspend fun listPendingForms(sessionId: String): List<V2FormInfo>? {
         val forms = (api as? V2WorkspaceOpenCodeApi)?.forms ?: return null
         return forms.listSessionForms(sessionId, directory)
+    }
+
+    /** Lists a chat's running background shell jobs; null for legacy servers. */
+    internal suspend fun listRunningShells(sessionId: String): List<V2ShellInfo>? {
+        val shells = (api as? V2WorkspaceOpenCodeApi)?.shells ?: return null
+        return shells.listRunning(sessionId)
+    }
+
+    /** Stops and removes one running background shell command in this workspace. */
+    internal suspend fun stopRunningShell(shellId: String) {
+        val shells = (api as? V2WorkspaceOpenCodeApi)?.shells
+            ?: throw UnsupportedOperationException(
+                "OpenCode v2 background processes are unavailable for this server",
+            )
+        shells.remove(shellId, directory)
     }
 
     suspend fun getPendingForm(sessionId: String, formId: String): V2FormInfo {

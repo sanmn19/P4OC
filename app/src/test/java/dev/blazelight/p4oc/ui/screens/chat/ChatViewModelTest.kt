@@ -11,9 +11,13 @@ import dev.blazelight.p4oc.core.haptic.HapticFeedback
 import dev.blazelight.p4oc.core.log.AppLog
 import dev.blazelight.p4oc.core.network.ConnectionState
 import dev.blazelight.p4oc.core.network.OpenCodeApi
+import dev.blazelight.p4oc.core.network.ServerConnectionRegistry
 import dev.blazelight.p4oc.core.network.V2FormInfo
 import dev.blazelight.p4oc.core.network.V2FormState
 import dev.blazelight.p4oc.core.network.V2Forms
+import dev.blazelight.p4oc.core.network.V2ShellInfo
+import dev.blazelight.p4oc.core.network.V2ShellTime
+import dev.blazelight.p4oc.core.network.V2Shells
 import dev.blazelight.p4oc.core.network.V2WorkspaceOpenCodeApi
 import dev.blazelight.p4oc.data.files.FileRepository
 import dev.blazelight.p4oc.data.files.FileRepositoryFactory
@@ -78,6 +82,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -91,6 +96,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -2051,6 +2057,100 @@ class ChatViewModelTest {
         assertEquals(newestForm, pending.forms.single().form)
     }
 
+    @Test
+    fun backgroundProcesses_refreshFromV2Shells_andStopShowsStoppingUntilConfirmed() = runTest {
+        val v2Api = mockk<V2WorkspaceOpenCodeApi>(relaxed = true)
+        val shellsApi = mockk<V2Shells>()
+        every { v2Api.shells } returns shellsApi
+        workspaceClient = WorkspaceClient(
+            workspace = workspaceClient.workspace,
+            generation = workspaceClient.generation,
+            apiProvider = ActiveServerApiProvider { _, _ -> v2Api },
+            connectionState = workspaceClient.connectionState,
+        )
+        val removeStarted = CompletableDeferred<Unit>()
+        val removeGate = CompletableDeferred<Unit>()
+        var listed = listOf(
+            V2ShellInfo(
+                id = "sh_bg",
+                shellId = "sh_bg",
+                sessionId = "session-1",
+                kind = "shell",
+                status = "running",
+                command = "python -u -m research_agent run",
+                time = V2ShellTime(started = 100L),
+            ),
+        )
+        coEvery { shellsApi.listRunning("session-1") } answers { listed }
+        coEvery { shellsApi.remove("sh_bg", "/test") } coAnswers {
+            removeStarted.complete(Unit)
+            removeGate.await()
+        }
+
+        val vm = createViewModel()
+        val snapshots = mutableListOf<List<ChatViewModel.BackgroundProcess>>()
+        val collector = launch { vm.backgroundProcesses.collect { snapshots += it } }
+        advanceUntilIdle()
+
+        assertEquals(listOf("sh_bg"), snapshots.last().map { it.id })
+        assertFalse(snapshots.last().single().stopping)
+
+        vm.stopBackgroundProcess("sh_bg")
+        runCurrent()
+        removeStarted.await()
+        advanceUntilIdle()
+
+        assertTrue(snapshots.last().single().stopping)
+
+        listed = emptyList()
+        removeGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(snapshots.last().isEmpty())
+        coVerify(exactly = 1) { shellsApi.remove("sh_bg", "/test") }
+        collector.cancel()
+    }
+
+    @Test
+    fun shellRefreshEvent_fromRegistry_reloadsBackgroundProcesses() = runTest {
+        val v2Api = mockk<V2WorkspaceOpenCodeApi>(relaxed = true)
+        val shellsApi = mockk<V2Shells>()
+        every { v2Api.shells } returns shellsApi
+        workspaceClient = WorkspaceClient(
+            workspace = workspaceClient.workspace,
+            generation = workspaceClient.generation,
+            apiProvider = ActiveServerApiProvider { _, _ -> v2Api },
+            connectionState = workspaceClient.connectionState,
+        )
+        var listed = emptyList<V2ShellInfo>()
+        coEvery { shellsApi.listRunning("session-1") } answers { listed }
+        val registry = mockk<ServerConnectionRegistry>(relaxed = true)
+        every { registry.events(any()) } returns events
+
+        val vm = createViewModel(serverConnectionRegistry = registry)
+        val snapshots = mutableListOf<List<ChatViewModel.BackgroundProcess>>()
+        val collector = launch { vm.backgroundProcesses.collect { snapshots += it } }
+        advanceUntilIdle()
+        assertTrue(snapshots.last().isEmpty())
+
+        listed = listOf(
+            V2ShellInfo(
+                id = "sh_new",
+                shellId = "sh_new",
+                sessionId = "session-1",
+                kind = "shell",
+                status = "running",
+                command = "python run.py",
+                time = V2ShellTime(started = 200L),
+            ),
+        )
+        emitEvent(OpenCodeEvent.ShellRefreshRequested("/test"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("sh_new"), snapshots.last().map { it.id })
+        collector.cancel()
+    }
+
     private fun TestScope.createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf(Screen.Chat.ARG_SESSION_ID to "session-1")),
         repository: SessionRepositoryImpl = SessionRepositoryImpl(
@@ -2058,6 +2158,7 @@ class ChatViewModelTest {
             messageMapper,
             dispatcher = StandardTestDispatcher(testScheduler),
         ),
+        serverConnectionRegistry: ServerConnectionRegistry? = null,
     ): ChatViewModel {
         sessionRepository = repository
         val fileRepository = testFileRepository()
@@ -2068,6 +2169,7 @@ class ChatViewModelTest {
             uploadCoordinator = testUploadCoordinator(fileRepository),
             settingsDataStore = settingsDataStore,
             hapticFeedback = hapticFeedback,
+            serverConnectionRegistry = serverConnectionRegistry,
         )
         viewModelStore.put("chat-${nextViewModelId++}", vm)
         advanceUntilIdle()

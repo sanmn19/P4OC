@@ -78,6 +78,38 @@ class V2SessionRefreshEventTest {
     }
 
     @Test
+    fun `shell lifecycle events request a background shell refresh for the event directory`() {
+        val events = mapOf(
+            "shell.created" to
+                """{"info":{"id":"sh_1","status":"running","command":"python run.py",
+                    "metadata":{"sessionID":"s1","callID":"call_1"}}}""",
+            "shell.exited" to """{"id":"sh_1","status":"exited"}""",
+            "shell.deleted" to """{"id":"sh_1"}""",
+            "experimental.job.updated" to
+                """{"info":{"kind":"shell","id":"sh_1","sessionID":"s1","status":"running",
+                    "title":"python run.py"}}""",
+        )
+        events.forEach { (type, data) ->
+            val mapped = mapper.map(
+                """{"type":"$type","location":{"directory":"/workspace"},"data":$data}""",
+            )
+            assertEquals(OpenCodeEvent.ShellRefreshRequested("/workspace"), mapped?.event)
+            assertEquals("/workspace", mapped?.directory)
+        }
+    }
+
+    @Test
+    fun `job updates without a location still request a shell refresh`() {
+        val mapped = mapper.map(
+            """{"type":"experimental.job.updated","data":{"info":{"kind":"shell","id":"sh_1",
+                "sessionID":"s1","status":"running","title":"python run.py"}}}""",
+        )
+
+        assertEquals(OpenCodeEvent.ShellRefreshRequested(null), mapped?.event)
+        assertNull(mapped?.directory)
+    }
+
+    @Test
     fun `delete keeps its removal flag`() {
         assertEquals(
             OpenCodeEvent.SessionRefreshRequested("s1", removed = true),
