@@ -7,6 +7,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SideChatStateTest {
@@ -73,6 +75,95 @@ class SideChatStateTest {
 
         assertTrue(state.isHidden(endpoint, "side-1"))
         assertFalse(state.isHidden("https://b", "side-1"))
+    }
+
+    @Test
+    fun `optimistic hide survives stale persisted emissions until write is confirmed`() = runTest {
+        val key = sideChatStateKey(endpoint, "side-1")
+        val otherKey = sideChatStateKey(endpoint, "side-2")
+        val releaseWrite = CompletableDeferred<Unit>()
+        coEvery { store.setSideChatHidden(endpoint, "side-1", true) } coAnswers {
+            releaseWrite.await()
+            persisted.value = updatedHiddenSideChats(persisted.value, key, true)
+        }
+
+        val state = newState()
+        state.hide(endpoint, "side-1")
+        assertTrue(state.isHidden(endpoint, "side-1"))
+
+        // Stale persisted emission that predates the optimistic hide must not clear it.
+        persisted.value = setOf(otherKey)
+        advanceUntilIdle()
+        assertTrue(state.isHidden(endpoint, "side-1"))
+        assertTrue(state.isHidden(endpoint, "side-2"))
+
+        // An older empty emission also leaves the pending hide intact.
+        persisted.value = emptySet()
+        advanceUntilIdle()
+        assertTrue(state.isHidden(endpoint, "side-1"))
+        assertFalse(state.isHidden(endpoint, "side-2"))
+
+        releaseWrite.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { store.setSideChatHidden(endpoint, "side-1", true) }
+        assertTrue(state.isHidden(endpoint, "side-1"))
+
+        // Once confirmed, later persisted state is authoritative again.
+        persisted.value = emptySet()
+        advanceUntilIdle()
+        assertFalse(state.isHidden(endpoint, "side-1"))
+    }
+
+    @Test
+    fun `optimistic open survives stale persisted emission containing the key until confirmed`() = runTest {
+        val key = sideChatStateKey(endpoint, "side-1")
+        val otherKey = sideChatStateKey(endpoint, "side-2")
+        persisted.value = setOf(key)
+        val releaseWrite = CompletableDeferred<Unit>()
+        coEvery { store.setSideChatHidden(endpoint, "side-1", false) } coAnswers {
+            releaseWrite.await()
+            persisted.value = updatedHiddenSideChats(persisted.value, key, false)
+        }
+
+        val state = newState()
+        advanceUntilIdle()
+        assertTrue(state.isHidden(endpoint, "side-1"))
+
+        state.open(endpoint, "side-1")
+        assertFalse(state.isHidden(endpoint, "side-1"))
+
+        // A stale emission still containing the key must not undo the optimistic open.
+        persisted.value = setOf(key, otherKey)
+        advanceUntilIdle()
+        assertFalse(state.isHidden(endpoint, "side-1"))
+        assertTrue(state.isHidden(endpoint, "side-2"))
+
+        releaseWrite.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { store.setSideChatHidden(endpoint, "side-1", false) }
+        assertFalse(state.isHidden(endpoint, "side-1"))
+        assertTrue(state.isHidden(endpoint, "side-2"))
+    }
+
+    @Test
+    fun `failed write drops pending state and does not kill the persistence consumer`() = runTest {
+        val goodKey = sideChatStateKey(endpoint, "side-good")
+        coEvery { store.setSideChatHidden(endpoint, "side-bad", true) } throws IOException("disk full")
+        coEvery { store.setSideChatHidden(endpoint, "side-good", true) } coAnswers {
+            persisted.value = updatedHiddenSideChats(persisted.value, goodKey, true)
+        }
+
+        val state = newState()
+        state.hide(endpoint, "side-bad")
+        advanceUntilIdle()
+        assertFalse(state.isHidden(endpoint, "side-bad"))
+
+        state.hide(endpoint, "side-good")
+        advanceUntilIdle()
+        assertTrue(state.isHidden(endpoint, "side-good"))
+        assertEquals(setOf(goodKey), persisted.value)
+        coVerify(exactly = 1) { store.setSideChatHidden(endpoint, "side-bad", true) }
+        coVerify(exactly = 1) { store.setSideChatHidden(endpoint, "side-good", true) }
     }
 
     @Test

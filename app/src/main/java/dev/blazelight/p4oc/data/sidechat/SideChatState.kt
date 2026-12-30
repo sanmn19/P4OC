@@ -2,6 +2,8 @@ package dev.blazelight.p4oc.data.sidechat
 
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.datastore.sideChatStateKey
+import dev.blazelight.p4oc.core.log.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,12 +32,13 @@ class SideChatState(
 
     // Keys with a local hide/open decision not yet confirmed by persisted state.
     private val pendingHidden = ConcurrentHashMap<String, Boolean>()
+    private var lastPersistedHidden: Set<String> = emptySet()
     private val persistRequests = Channel<HiddenUpdate>(Channel.UNLIMITED)
 
     init {
         scope.launch {
             for (update in persistRequests) {
-                settingsDataStore.setSideChatHidden(update.endpointKey, update.sideChatId, update.hidden)
+                persistHidden(update)
             }
         }
         scope.launch {
@@ -77,16 +80,40 @@ class SideChatState(
 
     private fun applyPersistedHidden(persisted: Set<String>) {
         synchronized(pendingHidden) {
+            lastPersistedHidden = persisted
             val pending = pendingHidden.entries.iterator()
             while (pending.hasNext()) {
                 val (key, hidden) = pending.next()
                 if ((key in persisted) == hidden) pending.remove()
             }
-            _hidden.value = buildSet {
-                addAll(persisted)
-                pendingHidden.forEach { (key, hidden) -> if (hidden) add(key) else remove(key) }
-            }
+            _hidden.value = hiddenWithPending(persisted)
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun persistHidden(update: HiddenUpdate) {
+        try {
+            settingsDataStore.setSideChatHidden(update.endpointKey, update.sideChatId, update.hidden)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w(TAG, "Failed to persist side chat hidden state (${e::class.simpleName})")
+            dropFailedPendingHidden(update)
+        }
+    }
+
+    private fun dropFailedPendingHidden(update: HiddenUpdate) {
+        val key = sideChatStateKey(update.endpointKey, update.sideChatId)
+        synchronized(pendingHidden) {
+            if (pendingHidden[key] != update.hidden) return
+            pendingHidden.remove(key)
+            _hidden.value = hiddenWithPending(lastPersistedHidden)
+        }
+    }
+
+    private fun hiddenWithPending(persisted: Set<String>): Set<String> = buildSet {
+        addAll(persisted)
+        pendingHidden.forEach { (key, hidden) -> if (hidden) add(key) else remove(key) }
     }
 
     fun markActive(endpointKey: String, mainSessionId: String, sideChatId: String) {
@@ -109,4 +136,8 @@ class SideChatState(
         val sideChatId: String,
         val hidden: Boolean,
     )
+
+    private companion object {
+        const val TAG = "SideChatState"
+    }
 }
