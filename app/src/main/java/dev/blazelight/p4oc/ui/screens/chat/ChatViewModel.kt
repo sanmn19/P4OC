@@ -343,7 +343,12 @@ class ChatViewModel constructor(
             )
 
     // --- Core state ---
-    private val _uiState = MutableStateFlow(ChatUiState(inputText = restoredInputText()))
+    private val _uiState = MutableStateFlow(
+        ChatUiState(
+            inputText = restoredInputText(),
+            quoteText = restoredQuoteText(),
+        )
+    )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
     private val _sessionMissing = MutableSharedFlow<Unit>(replay = 1)
     val sessionMissing: SharedFlow<Unit> = _sessionMissing.asSharedFlow()
@@ -618,6 +623,7 @@ class ChatViewModel constructor(
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_CONFLICT = 409
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
+        private const val KEY_QUOTE_TEXT = "chat_quote_text"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SERVER_NAME_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
@@ -665,6 +671,9 @@ class ChatViewModel constructor(
 
     private fun restoredInputText(): String = savedStateHandle.get<String>(KEY_DRAFT_TEXT).orEmpty()
 
+    private fun restoredQuoteText(): String =
+        normalizeQuoteSelection(savedStateHandle.get<String>(KEY_QUOTE_TEXT).orEmpty())
+
     private fun restoredAttachedFiles(): List<SelectedFile> {
         val jsonString = savedStateHandle.get<String>(KEY_ATTACHED_FILES) ?: return emptyList()
         return try {
@@ -685,6 +694,14 @@ class ChatViewModel constructor(
             savedStateHandle.remove<String>(KEY_DRAFT_TEXT)
         } else {
             savedStateHandle[KEY_DRAFT_TEXT] = text
+        }
+    }
+
+    private fun persistQuoteText(text: String) {
+        if (text.isEmpty()) {
+            savedStateHandle.remove<String>(KEY_QUOTE_TEXT)
+        } else {
+            savedStateHandle[KEY_QUOTE_TEXT] = text
         }
     }
 
@@ -769,6 +786,17 @@ class ChatViewModel constructor(
         }
         persistInputText(effectiveText)
         _uiState.update { it.copy(inputText = effectiveText) }
+    }
+
+    fun setQuote(text: String) {
+        val normalized = normalizeQuoteSelection(text)
+        persistQuoteText(normalized)
+        _uiState.update { it.copy(quoteText = normalized) }
+    }
+
+    fun removeQuote() {
+        persistQuoteText("")
+        _uiState.update { it.copy(quoteText = "") }
     }
 
     fun clearError() {
@@ -1019,16 +1047,20 @@ class ChatViewModel constructor(
 
     @Suppress("ReturnCount")
     fun sendMessage(): Boolean {
-        val input = _uiState.value.inputText
-        val text = input.trim()
+        val state = _uiState.value
+        val input = state.inputText
+        val quote = state.quoteText
+        val trimmedInput = input.trim()
+        val text = formatQuotedPrompt(quote, trimmedInput)
         val attachedFiles = filePickerManager.attachedFiles.value
         attachmentError(attachedFiles)?.let { message ->
             _uiState.update { it.copy(error = message) }
             return false
         }
         if (text.isEmpty() && attachedFiles.isEmpty()) return false
-        if (attachedFiles.isEmpty() && text.startsWith("/")) {
-            return sendSlashCommand(text, input)
+        // Slash commands only execute when no quote is staged; otherwise the typed text is literal.
+        if (attachedFiles.isEmpty() && quote.isBlank() && trimmedInput.startsWith("/")) {
+            return sendSlashCommand(trimmedInput, input)
         }
         if (attachedFiles.any { !it.available }) {
             _uiState.update { it.copy(error = UNAVAILABLE_ATTACHMENTS_ERROR) }
@@ -1085,6 +1117,7 @@ class ChatViewModel constructor(
         when (result) {
             is ApiResult.Success -> {
                 completeComposerSubmission(submission)
+                removeQuote()
                 modelAgentManager.markComposerSelectionSent(selectedModel, selectedVariant)
                 sessionRepository.acceptEvent(
                     OpenCodeEvent.SessionStatusChanged(sessionId, SessionStatus.Busy),
@@ -2246,6 +2279,7 @@ private fun mergeCommands(
 data class ChatUiState(
     val session: Session? = null,
     val inputText: String = "",
+    val quoteText: String = "",
     val inputSyncGeneration: Long = 0,
     val isLoading: Boolean = false,
     val isLoadingOlderMessages: Boolean = false,
