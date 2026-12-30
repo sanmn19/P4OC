@@ -683,10 +683,21 @@ internal val startWorkScopedActionOrder = listOf(
 private class TabStateMaps(
     val connectionStates: SnapshotStateMap<String, SessionConnectionState>,
     val readTokens: SnapshotStateMap<String, Long>,
+    val readAgentTokens: SnapshotStateMap<String, Long>,
     val routes: SnapshotStateMap<String, String>,
     val ptyIds: SnapshotStateMap<String, String>,
     val workspaceOwners: SnapshotStateMap<String, WorkspaceRepositoryOwner>,
 )
+
+internal fun hasUnreadSessionAttention(
+    responseCompletedToken: Long,
+    readResponseToken: Long,
+    agentMessageToken: Long,
+    readAgentMessageToken: Long,
+    status: SessionStatus?,
+): Boolean =
+    (responseCompletedToken > readResponseToken && status !is SessionStatus.Busy) ||
+        agentMessageToken > readAgentMessageToken
 
 private data class MainTabContentParams(
     val deps: MainTabDeps,
@@ -792,6 +803,7 @@ private class MainTabStateHolder : ViewModel() {
     val tabMaps = TabStateMaps(
         connectionStates = mutableStateMapOf(),
         readTokens = mutableStateMapOf(),
+        readAgentTokens = mutableStateMapOf(),
         routes = mutableStateMapOf(),
         ptyIds = mutableStateMapOf(),
         workspaceOwners = mutableStateMapOf(),
@@ -989,15 +1001,27 @@ private fun mainTabPresenceCollection(
             val sessionState by workspaceOwner.sessionRepository
                 .sessionUiState(SessionId(sessionId))
                 .collectAsStateWithLifecycle()
-            LaunchedEffect(tab.id, activeTabId, sessionState.responseCompletedToken) {
+            LaunchedEffect(
+                tab.id,
+                activeTabId,
+                sessionState.responseCompletedToken,
+                sessionState.agentMessageToken,
+            ) {
                 if (tab.id == activeTabId) {
                     tabMaps.readTokens[tab.id] = sessionState.responseCompletedToken
+                    tabMaps.readAgentTokens[tab.id] = sessionState.agentMessageToken
                 }
             }
-            LaunchedEffect(tab.id, sessionState) {
+            LaunchedEffect(tab.id, activeTabId, sessionState) {
                 val readToken = tabMaps.readTokens[tab.id] ?: sessionState.responseCompletedToken
-                val hasUnread = sessionState.responseCompletedToken > readToken &&
-                    sessionState.status !is SessionStatus.Busy
+                val readAgentToken = tabMaps.readAgentTokens[tab.id] ?: sessionState.agentMessageToken
+                val hasUnread = hasUnreadSessionAttention(
+                    responseCompletedToken = sessionState.responseCompletedToken,
+                    readResponseToken = readToken,
+                    agentMessageToken = sessionState.agentMessageToken,
+                    readAgentMessageToken = readAgentToken,
+                    status = sessionState.status,
+                )
                 tabMaps.connectionStates[tab.id] = sessionState.presence(hasUnread = hasUnread)
             }
         } else {
@@ -1009,6 +1033,7 @@ private fun mainTabPresenceCollection(
                 } else {
                     tabMaps.connectionStates.remove(tab.id)
                     tabMaps.readTokens.remove(tab.id)
+                    tabMaps.readAgentTokens.remove(tab.id)
                 }
             }
         }
@@ -1047,6 +1072,8 @@ private fun rememberCloseTab(
             tabMaps.routes.remove(tabId)
             tabMaps.ptyIds.remove(tabId)
             tabMaps.connectionStates.remove(tabId)
+            tabMaps.readTokens.remove(tabId)
+            tabMaps.readAgentTokens.remove(tabId)
             closeTabWorkspaceOwner(
                 tabId = tabId,
                 workspaceOwners = tabMaps.workspaceOwners,

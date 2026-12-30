@@ -2,6 +2,7 @@ package dev.blazelight.p4oc.domain.model
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 sealed class Message {
@@ -18,7 +19,9 @@ sealed class Message {
         val model: ModelRef,
         val summary: MessageSummary? = null,
         val system: String? = null,
-        val tools: Map<String, Boolean>? = null
+        val tools: Map<String, Boolean>? = null,
+        val metadata: JsonObject? = null,
+        val description: String? = null
     ) : Message()
 
     @Serializable

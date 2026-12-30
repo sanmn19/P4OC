@@ -144,6 +144,27 @@ class SessionRepositoryV2ReconcileTest {
     }
 
     @Test
+    fun `agent message event bumps unread token and refreshes the transcript`() = runTest {
+        val (repo, api) = repository(testScheduler, mockk<V2WorkspaceOpenCodeApi>(relaxed = true))
+        val lease = repo.acquireSession(sessionId)
+        coEvery { api.getMessages("s1", 100, null, "/test", null) } returns emptyList()
+
+        repo.acceptEvent(
+            OpenCodeEvent.AgentMessageReceived(
+                sessionID = "s1",
+                senderAgent = "build",
+                text = "Tests are green.",
+                senderSessionID = "ses_child",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(1L, repo.sessionUiState(sessionId).value.agentMessageToken)
+        coVerify(exactly = 1) { api.getMessages("s1", 100, null, "/test", null) }
+        lease.close()
+    }
+
+    @Test
     fun `v1 session idle keeps relying on authoritative SSE and does not reconcile`() = runTest {
         val (repo, api) = repository(testScheduler, mockk<OpenCodeApi>(relaxed = true))
         val lease = repo.acquireSession(sessionId)

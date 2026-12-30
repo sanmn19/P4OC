@@ -7,7 +7,9 @@ import dev.blazelight.p4oc.core.network.OpenCodeApi
 import dev.blazelight.p4oc.core.network.V2FormInfo
 import dev.blazelight.p4oc.core.network.V2WorkspaceOpenCodeApi
 import dev.blazelight.p4oc.data.remote.dto.AddMcpServerRequest
+import dev.blazelight.p4oc.data.remote.dto.AgentDeliveryDto
 import dev.blazelight.p4oc.data.remote.dto.AgentDto
+import dev.blazelight.p4oc.data.remote.dto.AgentSessionDto
 import dev.blazelight.p4oc.data.remote.dto.CommandDto
 import dev.blazelight.p4oc.data.remote.dto.ConfigDto
 import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
@@ -31,6 +33,7 @@ import dev.blazelight.p4oc.data.remote.dto.ProvidersResponseDto
 import dev.blazelight.p4oc.data.remote.dto.QuestionReplyRequest
 import dev.blazelight.p4oc.data.remote.dto.QuestionRequestDto
 import dev.blazelight.p4oc.data.remote.dto.RevertSessionRequest
+import dev.blazelight.p4oc.data.remote.dto.SendAgentMessageRequest
 import dev.blazelight.p4oc.data.remote.dto.SendMessageRequest
 import dev.blazelight.p4oc.data.remote.dto.SessionDto
 import dev.blazelight.p4oc.data.remote.dto.SessionStatusDto
@@ -96,6 +99,8 @@ class WorkspaceClient(
         }
 
     val supportsV2Forms: Boolean
+        get() = usesV2Api
+    val supportsAgentMessaging: Boolean
         get() = usesV2Api
     val supportsGlobalModelConfig: Boolean
         get() = !usesV2Api
@@ -221,6 +226,14 @@ class WorkspaceClient(
 
     override suspend fun getSessionStatuses(directory: String?): Map<String, SessionStatusDto> =
         api.getSessionStatuses(directory, workspace = null)
+
+    suspend fun listAgentSessions(agent: String? = null, status: String? = null): List<AgentSessionDto> =
+        api.listAgentSessions(directory, workspace = null, agent = agent, status = status)
+
+    suspend fun sendAgentMessage(
+        targetSessionId: String,
+        request: SendAgentMessageRequest,
+    ): AgentDeliveryDto = api.sendAgentMessage(targetSessionId, request, directory, workspace = null)
 
     override suspend fun abortSession(id: String): Boolean {
         val response = api.abortSession(id, directory, workspace = null)

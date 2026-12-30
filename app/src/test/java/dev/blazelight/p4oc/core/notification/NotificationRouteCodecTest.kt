@@ -9,6 +9,7 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationRouteCodecTest {
@@ -34,6 +35,19 @@ class NotificationRouteCodecTest {
             NotificationRouteCodec.identity(NotificationKind.Permission, first),
             NotificationRouteCodec.identity(NotificationKind.Question, first),
         )
+    }
+
+    @Test
+    fun `agent message kind has its own notification identity`() {
+        val route = NotificationRoute(
+            sessionId = "shared-session",
+            serverRef = ServerRef.fromEndpointKey("https://one.example"),
+            workspaceKey = WorkspaceKey.Global,
+        )
+        val identity = NotificationRouteCodec.identity(NotificationKind.AgentMessage, route)
+
+        assertNotEquals(NotificationRouteCodec.identity(NotificationKind.Completion, route), identity)
+        assertTrue(identity.contains("/agent_message/"))
     }
 
     @Test

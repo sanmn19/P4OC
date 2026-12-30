@@ -39,3 +39,30 @@ data class PermissionRuleDto(
     val pattern: String,
     val action: String
 )
+
+/** One live agent session returned by the v2 agent registry. */
+@Serializable
+data class AgentSessionDto(
+    @SerialName("sessionID") val sessionID: String,
+    val agent: String,
+    val directory: String? = null,
+    val title: String? = null,
+    val status: String = "idle",
+    val lastActive: Long = 0L,
+)
+
+/** External-client agent message payload; the sender session must already exist. */
+@Serializable
+data class SendAgentMessageRequest(
+    val from: String,
+    val agent: String,
+    val text: String,
+    val urgent: Boolean? = null,
+    val replyTo: String? = null,
+)
+
+@Serializable
+data class AgentDeliveryDto(
+    val target: String,
+    val delivery: String,
+)

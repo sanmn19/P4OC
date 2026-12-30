@@ -8,6 +8,22 @@
     <string name="terminal_accessibility_reconnecting">Reconnecting to terminal</string>
     <string name="terminal_accessibility_focus_input">Focus terminal input</string>
 
+    <string name="agent_message_title">Agent message</string>
+    <string name="agent_message_urgent">URGENT</string>
+    <string name="agent_message_sender">@%1$s</string>
+    <string name="agent_message_action">Message agent</string>
+    <string name="agent_message_dialog_title">Message agent</string>
+    <string name="agent_message_loading">Loading agents…</string>
+    <string name="agent_message_load_failed">Could not load agents. Check the connection and try again.</string>
+    <string name="agent_message_empty">No other agent sessions in this workspace.</string>
+    <string name="agent_message_to">To @%1$s</string>
+    <string name="agent_message_placeholder">Message…</string>
+    <string name="agent_message_urgent_toggle">Urgent (steer the current run)</string>
+    <string name="agent_message_send">Send</string>
+    <string name="agent_message_back">Back</string>
+    <string name="agent_message_send_failed">Could not send the message. Check the connection and try again.</string>
+    <string name="agent_message_status_busy">busy</string>
+    <string name="agent_message_status_idle">idle</string>
     <string name="chat_delegated_to">Delegated to %1$s: %2$s</string>
     <string name="chat_retry_attempt">Retrying request (attempt %1$d)</string>
     <string name="chat_context_compacted">Context compacted</string>
@@ -1051,6 +1067,8 @@
     <string name="notification_channel_user_input_desc">Notifications when AI needs your input</string>
     <string name="notification_channel_completion_name">Assistant completed</string>
     <string name="notification_channel_completion_desc">Notifications when the assistant finishes a response</string>
+    <string name="notification_agent_message_title">Agent message</string>
+    <string name="notification_agent_message_fallback">New agent message</string>
     <string name="notification_question_title">Question from AI</string>
     <string name="notification_question_fallback">AI has a question</string>
     <string name="notification_completion_title">Assistant finished</string>

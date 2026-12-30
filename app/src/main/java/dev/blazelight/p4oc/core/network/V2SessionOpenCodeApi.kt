@@ -1,5 +1,7 @@
 package dev.blazelight.p4oc.core.network
 
+import dev.blazelight.p4oc.data.remote.dto.AgentDeliveryDto
+import dev.blazelight.p4oc.data.remote.dto.AgentSessionDto
 import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.ExecuteCommandRequest
 import dev.blazelight.p4oc.data.remote.dto.ForkSessionRequest
@@ -9,6 +11,7 @@ import dev.blazelight.p4oc.data.remote.dto.PermissionDto
 import dev.blazelight.p4oc.data.remote.dto.PermissionResponseRequest
 import dev.blazelight.p4oc.data.remote.dto.PermissionV2RequestListResponseDto
 import dev.blazelight.p4oc.data.remote.dto.RevertSessionRequest
+import dev.blazelight.p4oc.data.remote.dto.SendAgentMessageRequest
 import dev.blazelight.p4oc.data.remote.dto.SendMessageRequest
 import dev.blazelight.p4oc.data.remote.dto.SessionDto
 import dev.blazelight.p4oc.data.remote.dto.SessionStatusDto
@@ -156,6 +159,51 @@ internal class V2SessionOpenCodeApi(
             }
             if (session?.directory == directory) id to SessionStatusDto(type = "busy") else null
         }.toMap()
+    }
+
+    override suspend fun listAgentSessions(
+        directory: String?,
+        workspace: String?,
+        agent: String?,
+        status: String?,
+    ): List<AgentSessionDto> {
+        if (workspace != null) {
+            unsupported(
+                "list agent sessions",
+                "v2 agent sessions are scoped by directory, not workspace",
+            )
+        }
+        val query = buildMap {
+            directory?.let { put("directory", it) }
+            agent?.let { put("agent", it) }
+            status?.let { put("status", it) }
+        }
+        val response = http.request("GET", "api/session/agents", query = query)
+        return mapper.requireArray(mapper.data(response, "list agent sessions"), "list agent sessions")
+            .map(mapper::toAgentSessionDto)
+    }
+
+    override suspend fun sendAgentMessage(
+        sessionId: String,
+        request: SendAgentMessageRequest,
+        directory: String?,
+        workspace: String?,
+    ): AgentDeliveryDto {
+        if (workspace != null) {
+            unsupported(
+                "send agent message",
+                "v2 agent messages are scoped by session location, not workspace",
+            )
+        }
+        val body = buildJsonObject {
+            put("from", request.from)
+            put("agent", request.agent)
+            put("text", request.text)
+            request.urgent?.let { put("urgent", it) }
+            request.replyTo?.let { put("replyTo", it) }
+        }
+        val response = http.request("POST", "${sessionPath(sessionId)}/agent-message", body = body)
+        return mapper.toAgentDeliveryDto(mapper.data(response, "send agent message"))
     }
 
     override suspend fun abortSession(

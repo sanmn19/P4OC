@@ -106,6 +106,24 @@ interface OpenCodeApi {
         @Query("workspace") workspace: String?
     ): Map<String, SessionStatusDto>
 
+    /** Live agent sessions available for agent-to-agent messaging (OpenCode v2). */
+    @GET("session/agents")
+    suspend fun listAgentSessions(
+        @Query("directory") directory: String?,
+        @Query("workspace") workspace: String?,
+        @Query("agent") agent: String? = null,
+        @Query("status") status: String? = null,
+    ): List<AgentSessionDto>
+
+    /** Delivers an external-client A2A message from an existing sender session to [sessionId]. */
+    @POST("session/{sessionId}/agent-message")
+    suspend fun sendAgentMessage(
+        @Path("sessionId") sessionId: String,
+        @Body request: SendAgentMessageRequest,
+        @Query("directory") directory: String?,
+        @Query("workspace") workspace: String?,
+    ): AgentDeliveryDto
+
     @POST("session/{id}/abort")
     suspend fun abortSession(
         @Path("id") id: String,

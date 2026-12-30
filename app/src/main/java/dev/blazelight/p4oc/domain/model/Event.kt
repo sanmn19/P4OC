@@ -9,6 +9,19 @@ sealed class OpenCodeEvent {
     /** V2 publishes message projections; refresh the owned REST window instead of fabricating parts. */
     data class MessageRefreshRequested(val sessionID: String) : OpenCodeEvent()
 
+    /**
+     * A v2 `session.synthetic` notice whose metadata declares `source = "agent-message"`.
+     * It still refreshes the transcript, and additionally feeds unread state and notifications.
+     */
+    data class AgentMessageReceived(
+        val sessionID: String,
+        val senderAgent: String,
+        val text: String,
+        val senderSessionID: String? = null,
+        val urgent: Boolean = false,
+        val description: String? = null,
+    ) : OpenCodeEvent()
+
     /** Ephemeral v2 text/reasoning content, keyed by the REST projection's per-type ordinal. */
     data class V2ContentChanged(
         val sessionID: String,
@@ -106,6 +119,7 @@ sealed class OpenCodeEvent {
  */
 fun OpenCodeEvent.isSessionScopedEvent(): Boolean = when (this) {
     is OpenCodeEvent.MessageUpdated -> true
+    is OpenCodeEvent.AgentMessageReceived -> true
     is OpenCodeEvent.MessagePartUpdated -> true
     is OpenCodeEvent.MessagePartDelta -> true
     is OpenCodeEvent.MessageRemoved -> true

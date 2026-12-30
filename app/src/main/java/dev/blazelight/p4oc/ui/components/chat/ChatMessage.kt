@@ -63,23 +63,31 @@ fun ChatMessage(
 ) {
     val message = messageWithParts.message
     val isUser = message is Message.User
+    val agentMessage = messageWithParts.agentMessage()
 
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
-        if (isUser) {
-            UserMessage(messageWithParts, onRevert = onRevert, isQueued = isQueued, onForceSend = onForceSend)
-        } else {
-            AssistantMessages(
-                messagesWithParts = listOf(messageWithParts),
-                onToolApprove = onToolApprove,
-                onToolDeny = onToolDeny,
-                onToolAlways = onToolAlways,
-                onOpenSubSession = onOpenSubSession,
-                onProviderAuthRequired = onProviderAuthRequired,
-                defaultToolWidgetState = defaultToolWidgetState,
-                pendingPermissionsByCallId = pendingPermissionsByCallId,
+        when {
+            agentMessage != null -> AgentMessageNotice(
+                agentMessage = agentMessage,
+                messageId = message.id,
             )
+            isUser -> {
+                UserMessage(messageWithParts, onRevert = onRevert, isQueued = isQueued, onForceSend = onForceSend)
+            }
+            else -> {
+                AssistantMessages(
+                    messagesWithParts = listOf(messageWithParts),
+                    onToolApprove = onToolApprove,
+                    onToolDeny = onToolDeny,
+                    onToolAlways = onToolAlways,
+                    onOpenSubSession = onOpenSubSession,
+                    onProviderAuthRequired = onProviderAuthRequired,
+                    defaultToolWidgetState = defaultToolWidgetState,
+                    pendingPermissionsByCallId = pendingPermissionsByCallId,
+                )
+            }
         }
     }
 }

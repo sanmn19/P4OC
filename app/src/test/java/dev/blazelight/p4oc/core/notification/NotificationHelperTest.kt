@@ -58,4 +58,11 @@ class NotificationHelperTest {
             boundedNotificationText(null, fallback),
         )
     }
+
+    @Test
+    fun `agent message line names sender and marks urgent messages`() {
+        assertEquals("@build: Tests are green.", agentMessageNotificationLine("build", "Tests are green.", false))
+        assertEquals("! @build: Tests are green.", agentMessageNotificationLine("build", "Tests are green.", true))
+        assertEquals("@build: …", agentMessageNotificationLine("build", "   ", false))
+    }
 }

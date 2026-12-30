@@ -33,6 +33,13 @@ internal fun String.shortExcerpt(): String {
     }
 }
 
+/** Notification line for an agent-to-agent message; urgent messages carry a leading marker. */
+internal fun agentMessageNotificationLine(senderAgent: String, body: String, urgent: Boolean): String {
+    val prefix = if (urgent) "! " else ""
+    val line = body.trim().ifBlank { "…" }
+    return "$prefix@$senderAgent: $line"
+}
+
 internal fun boundedNotificationText(text: String?, fallback: String): String {
     val resolved = text ?: fallback
     var index = 0
@@ -63,6 +70,7 @@ class NotificationHelper constructor(
         const val PERMISSION_NOTIFICATION_ID = 0x40000000
         const val QUESTION_NOTIFICATION_ID = 0x20000000
         const val COMPLETION_NOTIFICATION_ID = 0x10000000
+        const val AGENT_MESSAGE_NOTIFICATION_ID = 0x08000000
         const val CHAT_SUMMARY_NOTIFICATION_ID = 0x04000000
         const val LIVE_CONNECTION_NOTIFICATION_ID = 0x7FFFFFFE
 
@@ -215,6 +223,34 @@ class NotificationHelper constructor(
             notificationId = COMPLETION_NOTIFICATION_ID,
             update = ChatUpdate(titleText, sessionText),
             silent = true,
+        )
+    }
+
+    @Suppress("LongParameterList")
+    fun showAgentMessageNotification(
+        sessionId: String,
+        serverRef: ServerRef,
+        workspaceKey: WorkspaceKey,
+        sessionTitle: String?,
+        senderAgent: String,
+        body: String?,
+        urgent: Boolean,
+    ) {
+        val route = NotificationRoute(sessionId, serverRef, workspaceKey)
+        val titleText = boundedNotificationText(
+            sessionTitle,
+            context.getString(R.string.notification_agent_message_title),
+        )
+        val messageText = boundedNotificationText(
+            agentMessageNotificationLine(senderAgent, body?.shortExcerpt().orEmpty(), urgent),
+            context.getString(R.string.notification_agent_message_fallback),
+        )
+        postChatNotification(
+            route = route,
+            identity = NotificationRouteCodec.identity(NotificationKind.AgentMessage, route),
+            notificationId = AGENT_MESSAGE_NOTIFICATION_ID,
+            update = ChatUpdate(titleText, messageText),
+            silent = !urgent,
         )
     }
 

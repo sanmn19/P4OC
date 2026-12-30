@@ -379,6 +379,14 @@ class ChatViewModel constructor(
     private val repositorySessionState: StateFlow<dev.blazelight.p4oc.data.session.SessionUiState> =
         sessionRepository.sessionUiState(SessionId(sessionId))
 
+    val agentMessagingManager = AgentMessagingManager(
+        workspaceClient = workspaceClient,
+        scope = viewModelScope,
+        fromSessionId = sessionId,
+        senderAgent = { modelAgentManager.selectedAgent.value ?: "agent" },
+    )
+    val supportsAgentMessaging: Boolean get() = workspaceClient.supportsAgentMessaging
+
     /** User-facing server name; follows renames in Settings without requiring a reconnect. */
     val serverName: StateFlow<String> = settingsDataStore.savedServers
         .map { servers ->
@@ -402,12 +410,20 @@ class ChatViewModel constructor(
     // Track whether this tab has unread responses (LLM finished but user hasn't viewed)
     private val _hasUnreadResponse = MutableStateFlow(false)
     val hasUnreadResponse: StateFlow<Boolean> = _hasUnreadResponse.asStateFlow()
+
+    // Track unseen agent-to-agent messages delivered into this chat.
+    private val _hasUnreadAgentMessage = MutableStateFlow(false)
+    val hasUnreadAgentMessage: StateFlow<Boolean> = _hasUnreadAgentMessage.asStateFlow()
+    private val hasUnreadResponseOrAgent: Flow<Boolean> =
+        combine(_hasUnreadResponse, _hasUnreadAgentMessage) { response, agent -> response || agent }
     private val _isActiveTab = MutableStateFlow(false)
 
     // Repository emissions may be collected immediately from init, so every field read by
     // applyRepositorySessionState must be initialized before any collector can launch.
     private var lastResponseCompletedToken = 0L
     private var hasResponseTokenBaseline = false
+    private var lastAgentMessageToken = 0L
+    private var hasAgentMessageTokenBaseline = false
     private var responseReconciliationJob: Job? = null
     private var initOperationGeneration = 0L
     private var currentInitOperationGeneration: Long? = null
@@ -503,7 +519,7 @@ class ChatViewModel constructor(
         repositorySessionState,
         dialogManager.pendingQuestion,
         dialogManager.pendingPermissionsByCallId,
-        _hasUnreadResponse,
+        hasUnreadResponseOrAgent,
         messages,
     ) { repositoryState: SessionUiState,
         pendingQuestion: QuestionRequest?,
@@ -686,6 +702,7 @@ class ChatViewModel constructor(
     fun markAsRead() {
         _isActiveTab.value = true
         _hasUnreadResponse.value = false
+        _hasUnreadAgentMessage.value = false
         refreshPendingForms()
     }
 
@@ -865,6 +882,7 @@ class ChatViewModel constructor(
             hasResponseTokenBaseline = true
             lastResponseCompletedToken = state.responseCompletedToken
         }
+        trackAgentMessageUnread(state)
         if (isBusy || (isTerminalTransition && !isUnrelatedTerminalDuringInit)) {
             // The run is confirmed active (its Busy transition already cleared the previous run's
             // repository error) or has genuinely completed (a fresh terminal error is real, not
@@ -911,6 +929,17 @@ class ChatViewModel constructor(
                 _hasUnreadResponse.value = !_isActiveTab.value
                 handleResponseCompleted()
             }
+        }
+    }
+
+    private fun trackAgentMessageUnread(state: SessionUiState) {
+        if (!hasAgentMessageTokenBaseline) {
+            hasAgentMessageTokenBaseline = true
+            lastAgentMessageToken = state.agentMessageToken
+        }
+        if (state.agentMessageToken > lastAgentMessageToken) {
+            lastAgentMessageToken = state.agentMessageToken
+            if (!_isActiveTab.value) _hasUnreadAgentMessage.value = true
         }
     }
 

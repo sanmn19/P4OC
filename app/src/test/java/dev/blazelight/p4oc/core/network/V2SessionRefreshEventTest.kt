@@ -40,6 +40,44 @@ class V2SessionRefreshEventTest {
     }
 
     @Test
+    fun `agent synthetic event maps to an agent message with clean body metadata`() {
+        val mapped = mapper.map(
+            """{"type":"session.synthetic","location":{"directory":"/workspace"},
+            "data":{"sessionID":"s1","text":"[agent-message from=build session=ses_child]\nTests are green.",
+            "description":"Agent message from build",
+            "metadata":{"source":"agent-message","sender":{"sessionID":"ses_child","agent":"build"},
+            "to":"s1","urgent":true}}}""",
+        )
+
+        assertEquals(
+            OpenCodeEvent.AgentMessageReceived(
+                sessionID = "s1",
+                senderAgent = "build",
+                text = "Tests are green.",
+                senderSessionID = "ses_child",
+                urgent = true,
+                description = "Agent message from build",
+            ),
+            mapped?.event,
+        )
+        assertEquals("/workspace", mapped?.directory)
+    }
+
+    @Test
+    fun `non-agent synthetic events still request a transcript refresh`() {
+        listOf(
+            """{"sessionID":"s1","text":"Loaded AGENTS.md","description":"Loaded AGENTS.md",
+            "metadata":{"source":"subagent"}}""",
+            """{"sessionID":"s1","text":"Plain notice"}""",
+        ).forEach { data ->
+            assertEquals(
+                OpenCodeEvent.MessageRefreshRequested("s1"),
+                mapper.map("""{"type":"session.synthetic","data":$data}""")?.event,
+            )
+        }
+    }
+
+    @Test
     fun `delete keeps its removal flag`() {
         assertEquals(
             OpenCodeEvent.SessionRefreshRequested("s1", removed = true),

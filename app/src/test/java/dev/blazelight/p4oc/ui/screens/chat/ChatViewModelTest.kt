@@ -440,6 +440,51 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun agentMessage_onActiveTab_doesNotMarkUnread_andInactiveThenReadClears() = runTest {
+        val vm = createViewModel()
+        vm.markAsRead()
+
+        emitEvent(agentMessageEvent())
+        flushMessages()
+        assertFalse(vm.hasUnreadAgentMessage.value)
+
+        vm.markInactive()
+        emitEvent(agentMessageEvent(text = "Second update"))
+        flushMessages()
+        assertTrue(vm.hasUnreadAgentMessage.value)
+
+        vm.markAsRead()
+        flushMessages()
+        assertFalse(vm.hasUnreadAgentMessage.value)
+    }
+
+    @Test
+    fun agentMessage_beforeLocalTabStartIsAdoptedAsBaselineInsteadOfUnread() = runTest {
+        val repository = SessionRepositoryImpl(
+            workspaceClient,
+            messageMapper,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+        sessionRepository = repository
+        emitEvent(agentMessageEvent())
+        flushMessages()
+
+        val vm = createViewModel(repository = repository)
+        flushMessages()
+
+        assertFalse(vm.hasUnreadAgentMessage.value)
+    }
+
+    private fun agentMessageEvent(text: String = "Tests are green.") =
+        OpenCodeEvent.AgentMessageReceived(
+            sessionID = "session-1",
+            senderAgent = "build",
+            text = text,
+            senderSessionID = "ses_child",
+            description = "Agent message from build",
+        )
+
+    @Test
     fun sendMessage_blankAndEmptySlashReturnFalsePreserveInputAndCallNoSubmissionEndpoints() = runTest {
         val vm = createViewModel()
         val refusedInputs = listOf("  \n  ", "/")

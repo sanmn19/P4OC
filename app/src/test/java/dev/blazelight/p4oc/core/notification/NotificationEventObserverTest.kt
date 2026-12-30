@@ -48,6 +48,14 @@ class NotificationEventObserverTest {
     fun `routing Off suppresses everything`() {
         assertFalse(shouldDeliverAwaitingInput(NotificationRoutingMode.Off))
         assertFalse(shouldDeliverCompletion(NotificationRoutingMode.Off))
+        assertFalse(shouldDeliverAgentMessage(NotificationRoutingMode.Off))
+    }
+
+    @Test
+    fun `agent message routing follows mentions and all but not off`() {
+        assertTrue(shouldDeliverAgentMessage(NotificationRoutingMode.All))
+        assertTrue(shouldDeliverAgentMessage(NotificationRoutingMode.Mentions))
+        assertFalse(shouldDeliverAgentMessage(NotificationRoutingMode.Off))
     }
 
     @Test
