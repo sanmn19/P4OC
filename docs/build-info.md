@@ -1,5 +1,15 @@
 # Build info
 
+## 0.19.2 (33)
+
+- Date: 2026-12-29 23:45 PST
+- Branch: build/0.19.2
+- Commit: dc98e9a
+- APK: /private/var/folders/2g/y0szl8p53cs137_3tbdpz0jw0000gn/T/opencode/p4oc-bgproc-build/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 9646d1d61c350d01ffd4822f8a625f3b428d6654f62750c66295403a348680fa
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.19.2-bgproc-debug.apk
+- Debug SHA-256: 7cfdb0b43391414c8e25d8a155c5474f52459906574595ee13eaae959ca45ac8
+
 ## 0.19.1 (32)
 
 - Date: 2026-12-29 23:26 PST
