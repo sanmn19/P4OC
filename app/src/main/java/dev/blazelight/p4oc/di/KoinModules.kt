@@ -181,6 +181,7 @@ val viewModelModule = module {
             owner.uploadCoordinator,
             get(),
             get(),
+            get(),
             get<ModelSelectionCoordinator>(),
             get(),
             get(),

@@ -144,6 +144,8 @@ class ChatViewModelComposerQuoteTextTest {
             flowOf(dev.blazelight.p4oc.core.voice.WhisperModel.DEFAULT.id)
         every { settingsDataStore.voiceAssistantId } returns
             flowOf(dev.blazelight.p4oc.core.voice.VoiceAssistant.DEFAULT.id)
+        every { settingsDataStore.hiddenSideChats } returns flowOf(emptySet())
+        coEvery { settingsDataStore.setSideChatHidden(any(), any(), any()) } returns Unit
         coEvery { settingsDataStore.getSelectedAgentForSession(any()) } returns null
         coEvery { settingsDataStore.setSelectedAgentForSession(any(), any()) } returns Unit
         coEvery { settingsDataStore.getComposerSelectionForSession(any(), any()) } returns null
@@ -249,6 +251,10 @@ class ChatViewModelComposerQuoteTextTest {
             ),
             settingsDataStore = settingsDataStore,
             hapticFeedback = hapticFeedback,
+            sideChatState = dev.blazelight.p4oc.data.sidechat.SideChatState(
+                settingsDataStore,
+                backgroundScope,
+            ),
         ).also { advanceUntilIdle() }
     }
 }

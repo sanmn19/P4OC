@@ -33,6 +33,7 @@ import dev.blazelight.p4oc.data.remote.mapper.TodoMapper
 import dev.blazelight.p4oc.data.session.SessionRepositoryImpl
 import dev.blazelight.p4oc.data.session.SessionUiState
 import dev.blazelight.p4oc.data.session.presence
+import dev.blazelight.p4oc.data.sidechat.SideChatState
 import dev.blazelight.p4oc.data.workspace.WorkspaceClient
 import dev.blazelight.p4oc.domain.model.*
 import dev.blazelight.p4oc.domain.server.affectsCatalogIn
@@ -68,6 +69,7 @@ class ChatViewModel constructor(
     private val uploadCoordinator: UploadCoordinator,
     private val settingsDataStore: SettingsDataStore,
     private val hapticFeedback: HapticFeedback,
+    private val sideChatState: SideChatState,
     private val modelSelectionCoordinator: ModelSelectionCoordinator = ModelSelectionCoordinator(),
     private val serverConnectionRegistry: ServerConnectionRegistry? = null,
     private val shareInbox: ShareInbox = ShareInbox(),
@@ -120,7 +122,9 @@ class ChatViewModel constructor(
     /** Child sessions of this chat, with live status and their latest assistant line. */
     val subagents: StateFlow<List<SubagentStatus>> = sessionRepository.state
         .flatMapLatest { state ->
-            val children = state.snapshot.sessions.values.filter { it.session.parentID == sessionId }
+            val children = state.snapshot.sessions.values.filter {
+                it.session.parentID == sessionId && it.session.isSubagent
+            }
             if (children.isEmpty()) {
                 flowOf(emptyList())
             } else {
@@ -414,6 +418,26 @@ class ChatViewModel constructor(
     )
     val supportsAgentMessaging: Boolean get() = workspaceClient.supportsAgentMessaging
 
+    private val sideChatManager = SideChatManager(
+        workspaceClient = workspaceClient,
+        sessionRepository = sessionRepository,
+        settingsDataStore = settingsDataStore,
+        sideChatState = sideChatState,
+        scope = viewModelScope,
+        sessionId = sessionId,
+        currentSelection = {
+            SideChatSelection(
+                agent = modelAgentManager.selectedAgent.value,
+                model = modelAgentManager.selectedModel.value,
+                variant = modelAgentManager.currentReasoningEffort(),
+            )
+        },
+    )
+    val sideChats: StateFlow<List<SideChatInfo>> = sideChatManager.sideChats
+    val mainChat: StateFlow<MainChatRef?> = sideChatManager.mainChat
+    private val _openSideChatRequests = MutableSharedFlow<String>(extraBufferCapacity = OPEN_SIDE_CHAT_BUFFER)
+    val openSideChatRequests: SharedFlow<String> = _openSideChatRequests.asSharedFlow()
+
     /** User-facing server name; follows renames in Settings without requiring a reconnect. */
     val serverName: StateFlow<String> = settingsDataStore.savedServers
         .map { servers ->
@@ -461,6 +485,13 @@ class ChatViewModel constructor(
     private val commandDispatchOwner = AtomicLong(NO_COMMAND_DISPATCH_OWNER)
     private var composerSubmissionGeneration = 0L
     private var pendingComposerSubmission: PendingComposerSubmission? = null
+    private var lastRegisteredSessionKey: RegisteredSessionKey? = null
+
+    private data class RegisteredSessionKey(
+        val id: String,
+        val isSidechat: Boolean,
+        val parentId: String?,
+    )
 
     private data class ComposerSubmission(
         val generation: Long,
@@ -649,6 +680,9 @@ class ChatViewModel constructor(
         private const val COMMAND_REFUSED_WHILE_RUNNING_ERROR =
             "Wait for the current run to finish or stop it first."
         private const val NO_COMMAND_DISPATCH_OWNER = 0L
+        private const val OPEN_SIDE_CHAT_BUFFER = 16
+        private const val SIDE_CHAT_OPEN_FAILED_ERROR = "Could not open a side chat. Try again."
+        private const val SIDE_CHAT_SEND_FAILED_ERROR = "Could not send the side chat message. Try again."
 
         /**
          * Local command fallbacks used when the server catalog omits them or cannot be loaded.
@@ -666,6 +700,11 @@ class ChatViewModel constructor(
             Command(name = "help", source = CommandSource.BuiltIn),
             Command(name = "connect", source = CommandSource.BuiltIn),
             Command(name = "bug", source = CommandSource.BuiltIn),
+            Command(
+                name = "btw",
+                description = "Continue a side chat without adding to the main conversation",
+                source = CommandSource.BuiltIn,
+            ),
         )
     }
 
@@ -725,6 +764,7 @@ class ChatViewModel constructor(
     }
 
     init {
+        consumePendingSideChatQuote()
         val restoredFiles = restoredAttachedFiles()
         if (restoredFiles.isNotEmpty()) filePickerManager.restoreAttachedFiles(restoredFiles)
         if (restoredFiles.isNotEmpty()) validateRestoredAttachments()
@@ -758,6 +798,7 @@ class ChatViewModel constructor(
         _isActiveTab.value = true
         _hasUnreadResponse.value = false
         _hasUnreadAgentMessage.value = false
+        consumePendingSideChatQuote()
         refreshPendingForms()
         refreshBackgroundProcesses()
     }
@@ -799,6 +840,64 @@ class ChatViewModel constructor(
         _uiState.update { it.copy(quoteText = "") }
     }
 
+    fun quoteInCurrentChat(text: String) {
+        setQuote(text)
+        requestComposerFocus()
+    }
+
+    fun quoteInSideChat(text: String) {
+        if (isCurrentSessionSideChat()) {
+            setQuote(text)
+            requestComposerFocus()
+            return
+        }
+        val quote = normalizeQuoteSelection(text)
+        if (quote.isEmpty()) return
+        viewModelScope.launch {
+            val target = sideChatManager.openOrCreateSideChat(quote).getOrNull()
+            if (target != null) {
+                _openSideChatRequests.emit(target.sessionId)
+            } else {
+                _uiState.update { it.copy(error = SIDE_CHAT_OPEN_FAILED_ERROR) }
+            }
+        }
+    }
+
+    fun reopenSideChat(sideChatId: String) {
+        sideChatManager.markSideChatOpen(sideChatId)
+        viewModelScope.launch { _openSideChatRequests.emit(sideChatId) }
+    }
+
+    fun closeSideChat(sideChatId: String) {
+        sideChatManager.closeSideChat(sideChatId)
+    }
+
+    private fun isCurrentSessionSideChat(): Boolean =
+        _uiState.value.session?.isSidechat == true ||
+            sideChatState.isSideChat(workspaceClient.workspace.server.endpointKey, sessionId)
+
+    private fun requestComposerFocus() {
+        _uiState.update { it.copy(composerFocusRequestId = it.composerFocusRequestId + 1) }
+    }
+
+    private fun consumePendingSideChatQuote() {
+        val pendingQuote = sideChatState.consumePendingQuote(
+            workspaceClient.workspace.server.endpointKey,
+            sessionId,
+        ) ?: return
+        if (pendingQuote.isBlank()) return
+        setQuote(pendingQuote)
+        requestComposerFocus()
+    }
+
+    private fun registerLoadedSessionIfNeeded(session: Session?) {
+        if (session == null) return
+        val key = RegisteredSessionKey(session.id, session.isSidechat, session.parentID)
+        if (key == lastRegisteredSessionKey) return
+        lastRegisteredSessionKey = key
+        sideChatManager.registerLoadedSession(session)
+    }
+
     fun clearError() {
         _uiState.update { it.copy(error = null) }
     }
@@ -815,6 +914,7 @@ class ChatViewModel constructor(
                     modelAgentManager.applyServerSessionModel(result.data.model)
                     val session = SessionMapper.mapToDomain(result.data)
                     _uiState.update { it.copy(session = session) }
+                    registerLoadedSessionIfNeeded(session)
                     // Reload VCS now that we have the canonical session directory
                     loadVcsInfo()
                 }
@@ -923,7 +1023,10 @@ class ChatViewModel constructor(
 
     private fun observeEvents() {
         viewModelScope.launch {
-            repositorySessionState.collect { state -> applyRepositorySessionState(state) }
+            repositorySessionState.collect { state ->
+                applyRepositorySessionState(state)
+                registerLoadedSessionIfNeeded(state.session)
+            }
         }
     }
 
@@ -1118,6 +1221,9 @@ class ChatViewModel constructor(
             is ApiResult.Success -> {
                 completeComposerSubmission(submission)
                 removeQuote()
+                if (isCurrentSessionSideChat()) {
+                    sideChatManager.requestTitleAfterFirstMessage(sessionId)
+                }
                 modelAgentManager.markComposerSelectionSent(selectedModel, selectedVariant)
                 sessionRepository.acceptEvent(
                     OpenCodeEvent.SessionStatusChanged(sessionId, SessionStatus.Busy),
@@ -1703,12 +1809,52 @@ class ChatViewModel constructor(
             "undo" -> undoSessionCommand(dispatchOwner, submittedDraft)
             "redo" -> redoSessionCommand(dispatchOwner, submittedDraft)
             "init" -> initializeSession(dispatchOwner, submittedDraft)
+            "btw" -> continueSideChatCommand(arguments, dispatchOwner, submittedDraft)
             else -> {
                 val submission = beginComposerSubmission(submittedDraft)
                 executeServerCommand(commandName, arguments, dispatchOwner, submission)
                 true
             }
         }
+    }
+
+    @Suppress("ReturnCount")
+    private fun continueSideChatCommand(
+        arguments: String,
+        dispatchOwner: Long,
+        submittedDraft: String?,
+    ): Boolean {
+        val submission = beginComposerSubmission(submittedDraft)
+        viewModelScope.launch {
+            try {
+                val target = sideChatManager.openOrCreateSideChat().getOrNull()
+                if (target == null) {
+                    val finished = finishCommandDispatch(dispatchOwner) {
+                        it.copy(isSending = false, error = SIDE_CHAT_OPEN_FAILED_ERROR)
+                    }
+                    if (finished) failComposerSubmission(submission)
+                    return@launch
+                }
+                _openSideChatRequests.emit(target.sessionId)
+                if (arguments.isNotBlank()) {
+                    val sendResult = sideChatManager.sendToSideChat(target.sessionId, arguments)
+                    if (sendResult.isFailure) {
+                        val finished = finishCommandDispatch(dispatchOwner) {
+                            it.copy(isSending = false, error = SIDE_CHAT_SEND_FAILED_ERROR)
+                        }
+                        if (finished) failComposerSubmission(submission)
+                        return@launch
+                    }
+                }
+                val finished = finishCommandDispatch(dispatchOwner) {
+                    it.copy(isSending = false)
+                }
+                if (finished) completeComposerSubmission(submission)
+            } finally {
+                releaseCommandDispatch(dispatchOwner)
+            }
+        }
+        return true
     }
 
     @Suppress("ComplexCondition", "ReturnCount")
@@ -2281,6 +2427,8 @@ data class ChatUiState(
     val inputText: String = "",
     val quoteText: String = "",
     val inputSyncGeneration: Long = 0,
+    /** Increments whenever a quote action asks the composer to take focus. */
+    val composerFocusRequestId: Long = 0,
     val isLoading: Boolean = false,
     val isLoadingOlderMessages: Boolean = false,
     val hasOlderMessages: Boolean = false,
