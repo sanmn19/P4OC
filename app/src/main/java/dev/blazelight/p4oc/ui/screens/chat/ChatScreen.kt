@@ -79,6 +79,7 @@ import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import dev.blazelight.p4oc.ui.workspace.LocalWorkspaceLabels
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -245,13 +246,6 @@ fun ChatScreen(
     var showRunningScripts by remember { mutableStateOf(false) }
     var showAgentMessaging by remember { mutableStateOf(false) }
     var showSideChatPicker by remember { mutableStateOf(false) }
-    // Side-chat open requests come from /btw, quote-in-side-chat and picker reopen.
-    val currentOpenSideChat by rememberUpdatedState(onOpenSideChat)
-    LaunchedEffect(viewModel) {
-        viewModel.openSideChatRequests.collect { sideChatId ->
-            currentOpenSideChat?.invoke(sideChatId)
-        }
-    }
     // A missed terminal event leaves the chat "in progress" forever; ask the server while busy.
     LaunchedEffect(uiState.isBusy) {
         while (uiState.isBusy) {
@@ -746,17 +740,18 @@ fun ChatScreen(
             // Sub-agent sessions are read-only — hide input bar and model selector.
             // Side chats are writable chats, not subagents.
             val isSubAgent = uiState.session?.isSubagent == true
-            ChatComposerPane(
+            ChatSideChatWiring(
                 isSubAgent = isSubAgent,
-                mainChat = mainChat,
                 sideChats = sideChats,
-                onOpenSideChat = { sideChatId -> onOpenSideChat?.invoke(sideChatId) },
-                onCloseSideChat = { sideChatId ->
-                    viewModel.closeSideChat(sideChatId)
-                    onCloseSideChatTab?.invoke(sideChatId)
-                },
-                onMoreSideChats = { showSideChatPicker = true },
-                onOpenMainChat = { mainSessionId -> onOpenMainChat?.invoke(mainSessionId) },
+                mainChat = mainChat,
+                openSideChatRequests = viewModel.openSideChatRequests,
+                closeSideChat = viewModel::closeSideChat,
+                reopenSideChat = viewModel::reopenSideChat,
+                onOpenSideChat = onOpenSideChat,
+                onOpenMainChat = onOpenMainChat,
+                onCloseSideChatTab = onCloseSideChatTab,
+                showPicker = showSideChatPicker,
+                onShowPickerChange = { showSideChatPicker = it },
             ) {
                 SubagentStrip(
                     subagents = subagents,
@@ -807,73 +802,78 @@ fun ChatScreen(
                         )
                     }
                 }
-                CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
-                    ChatInputBar(
-                        value = uiState.inputText,
-                        valueSyncGeneration = uiState.inputSyncGeneration,
-                        onValueChange = { text ->
-                            viewModel.updateInput(text)
-                            if (text.startsWith("/") && !text.contains(" ")) {
-                                viewModel.refreshCommandsIfNeeded()
-                            }
-                        },
-                        onSend = { viewModel.sendMessage() },
-                        isLoading = uiState.isSending,
-                        enabled = connectionState is ConnectionState.Connected,
-                        isBusy = uiState.isBusy,
-                        onAbort = viewModel::abortSession,
-                        attachedFiles = attachedFiles,
-                        workspaceDirectory = viewModel.filePickerManager.workspace.directory,
-                        submissionBlocked = viewModel.filePickerManager.hasUnresolvedUploads,
-                        onAttachClick = {
-                            if (uploadState.isActive || uploadState.failures.isNotEmpty()) {
-                                showUploads = true
-                            } else {
-                                showAttachmentSources = true
-                            }
-                        },
-                        onRemoveAttachment = viewModel.filePickerManager::detachFile,
-                        commands = uiState.commands,
-                        isLoadingCommands = uiState.isLoadingCommands,
-                        commandLoadError = uiState.commandLoadError,
-                        onRetryCommands = { viewModel.refreshCommandsIfNeeded(force = true) },
-                        onCommandSelected = { /* Command text is already updated via onValueChange */ },
-                        requestFocus = requestInitialInputFocus,
-                        focusRequestId = uiState.composerFocusRequestId,
-                        isActiveTab = isActiveTab,
-                        onComposerFocusChanged = { composerFocused = it },
-                        promptHistory = promptHistory,
-                        promptHistorySessionId = uiState.session?.id,
-                        enterToSend = chatSettings.enterToSend,
-                        voiceState = when (voiceState.phase) {
-                            dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
-                                dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Listening
-                            dev.blazelight.p4oc.core.voice.VoicePhase.Preparing ->
-                                dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Preparing
-                            else -> dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Idle
-                        },
-                        onMicClick = {
-                            when (voiceState.phase) {
-                                dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
-                                    voiceController.stop { viewModel.updateInput(it) }
-                                dev.blazelight.p4oc.core.voice.VoicePhase.Preparing -> Unit
-                                else -> startVoice()
-                            }
-                        },
-                        onMicLongPress = {
-                            val listening =
-                                voiceState.phase ==
-                                    dev.blazelight.p4oc.core.voice.VoicePhase.Listening
-                            if (listening) {
-                                voiceController.stopAndSend { text ->
-                                    viewModel.updateInput(text)
-                                    viewModel.sendMessage()
+                ChatComposerQuoteWiring(
+                    uiState = uiState,
+                    onRemoveQuote = viewModel::removeQuote,
+                ) { quoteText, onRemoveQuote, focusRequestId ->
+                    CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
+                        ChatInputBar(
+                            value = uiState.inputText,
+                            valueSyncGeneration = uiState.inputSyncGeneration,
+                            onValueChange = { text ->
+                                viewModel.updateInput(text)
+                                if (text.startsWith("/") && !text.contains(" ")) {
+                                    viewModel.refreshCommandsIfNeeded()
                                 }
-                            }
-                        },
-                        quoteText = uiState.quoteText,
-                        onRemoveQuote = viewModel::removeQuote,
-                    )
+                            },
+                            onSend = { viewModel.sendMessage() },
+                            isLoading = uiState.isSending,
+                            enabled = connectionState is ConnectionState.Connected,
+                            isBusy = uiState.isBusy,
+                            onAbort = viewModel::abortSession,
+                            attachedFiles = attachedFiles,
+                            workspaceDirectory = viewModel.filePickerManager.workspace.directory,
+                            submissionBlocked = viewModel.filePickerManager.hasUnresolvedUploads,
+                            onAttachClick = {
+                                if (uploadState.isActive || uploadState.failures.isNotEmpty()) {
+                                    showUploads = true
+                                } else {
+                                    showAttachmentSources = true
+                                }
+                            },
+                            onRemoveAttachment = viewModel.filePickerManager::detachFile,
+                            commands = uiState.commands,
+                            isLoadingCommands = uiState.isLoadingCommands,
+                            commandLoadError = uiState.commandLoadError,
+                            onRetryCommands = { viewModel.refreshCommandsIfNeeded(force = true) },
+                            onCommandSelected = { /* Command text is already updated via onValueChange */ },
+                            requestFocus = requestInitialInputFocus,
+                            focusRequestId = focusRequestId,
+                            isActiveTab = isActiveTab,
+                            onComposerFocusChanged = { composerFocused = it },
+                            promptHistory = promptHistory,
+                            promptHistorySessionId = uiState.session?.id,
+                            enterToSend = chatSettings.enterToSend,
+                            voiceState = when (voiceState.phase) {
+                                dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
+                                    dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Listening
+                                dev.blazelight.p4oc.core.voice.VoicePhase.Preparing ->
+                                    dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Preparing
+                                else -> dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Idle
+                            },
+                            onMicClick = {
+                                when (voiceState.phase) {
+                                    dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
+                                        voiceController.stop { viewModel.updateInput(it) }
+                                    dev.blazelight.p4oc.core.voice.VoicePhase.Preparing -> Unit
+                                    else -> startVoice()
+                                }
+                            },
+                            onMicLongPress = {
+                                val listening =
+                                    voiceState.phase ==
+                                        dev.blazelight.p4oc.core.voice.VoicePhase.Listening
+                                if (listening) {
+                                    voiceController.stopAndSend { text ->
+                                        viewModel.updateInput(text)
+                                        viewModel.sendMessage()
+                                    }
+                                }
+                            },
+                            quoteText = quoteText,
+                            onRemoveQuote = onRemoveQuote,
+                        )
+                    }
                 }
             }
         }
@@ -1327,18 +1327,6 @@ fun ChatScreen(
             isDestructive = true
         )
     }
-
-    if (showSideChatPicker) {
-        SideChatPicker(
-            sideChats = sideChats,
-            onSelect = { sideChatId ->
-                viewModel.reopenSideChat(sideChatId)
-                showSideChatPicker = false
-                currentOpenSideChat?.invoke(sideChatId)
-            },
-            onDismiss = { showSideChatPicker = false },
-        )
-    }
 }
 
 internal data class AssistantContextUsage(
@@ -1422,6 +1410,83 @@ internal fun ChatComposerPane(
         }
         content()
     }
+}
+
+/**
+ * Side-chat wiring for [ChatScreen]: collects open requests, renders the composer pane header and
+ * the Side chats picker, and routes open/close/reopen actions through the supplied adapters.
+ * Extracted so Compose tests can exercise the real wiring with fakes instead of Koin/voice setup.
+ */
+@Composable
+@Suppress("FunctionNaming", "LongParameterList", "LongMethod")
+internal fun ChatSideChatWiring(
+    isSubAgent: Boolean,
+    sideChats: List<SideChatInfo>,
+    mainChat: MainChatRef?,
+    openSideChatRequests: Flow<String>,
+    closeSideChat: (String) -> Unit,
+    reopenSideChat: (String) -> Unit,
+    onOpenSideChat: ((String) -> Unit)?,
+    onOpenMainChat: ((String) -> Unit)?,
+    onCloseSideChatTab: ((String) -> Unit)?,
+    showPicker: Boolean,
+    onShowPickerChange: (Boolean) -> Unit,
+    composerContent: @Composable ColumnScope.() -> Unit,
+) {
+    val currentOnOpenSideChat by rememberUpdatedState(onOpenSideChat)
+    LaunchedEffect(openSideChatRequests) {
+        openSideChatRequests.collect { sideChatId ->
+            currentOnOpenSideChat?.invoke(sideChatId)
+        }
+    }
+    ChatComposerPane(
+        isSubAgent = isSubAgent,
+        mainChat = mainChat,
+        sideChats = sideChats,
+        onOpenSideChat = { sideChatId -> onOpenSideChat?.invoke(sideChatId) },
+        onCloseSideChat = { sideChatId ->
+            closeSideChat(sideChatId)
+            onCloseSideChatTab?.invoke(sideChatId)
+        },
+        onMoreSideChats = { onShowPickerChange(true) },
+        onOpenMainChat = { mainSessionId -> onOpenMainChat?.invoke(mainSessionId) },
+        content = composerContent,
+    )
+    if (showPicker) {
+        SideChatPicker(
+            sideChats = sideChats,
+            onSelect = { sideChatId ->
+                // reopenSideChat emits on openSideChatRequests; the collector above is the single
+                // path to onOpenSideChat so a pick cannot open the side chat twice.
+                reopenSideChat(sideChatId)
+                onShowPickerChange(false)
+            },
+            onDismiss = { onShowPickerChange(false) },
+        )
+    }
+}
+
+/**
+ * Feeds the current chat's quote card and composer focus token from [ChatUiState] into the
+ * composer input. Extracted so Compose tests can exercise the real state -> ChatInputBar wiring
+ * without mounting the whole ChatScreen.
+ */
+@Composable
+@Suppress("FunctionNaming")
+internal fun ChatComposerQuoteWiring(
+    uiState: ChatUiState,
+    onRemoveQuote: () -> Unit,
+    content: @Composable (
+        quoteText: String,
+        onRemoveQuote: () -> Unit,
+        focusRequestId: Long,
+    ) -> Unit,
+) {
+    content(
+        uiState.quoteText,
+        onRemoveQuote,
+        uiState.composerFocusRequestId,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
