@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.blazelight.p4oc.domain.model.AgentMessage
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.PocketCodeTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -80,6 +81,49 @@ class QuoteSelectionMenuTest {
         assertTrue(sideChatQuoted.single().isNotBlank())
         assertTrue("hello world".contains(sideChatQuoted.single()))
         assertTrue(quoted.isEmpty())
+    }
+
+    @Test
+    fun agentMessageNotice_longPressShowsQuoteActions() {
+        val provider = CapturingTextContextMenuProvider()
+        val quoted = mutableListOf<String>()
+
+        composeRule.setContent {
+            PocketCodeTheme {
+                CompositionLocalProvider(
+                    LocalQuoteSelectionActions provides QuoteSelectionActions(
+                        onQuote = { quoted += it },
+                        onQuoteInSideChat = {},
+                    ),
+                    LocalTextContextMenuToolbarProvider provides provider,
+                ) {
+                    AgentMessageNotice(
+                        agentMessage = AgentMessage(
+                            senderAgent = "build",
+                            senderSessionID = "ses_build",
+                            urgent = false,
+                            text = "Tests are green.",
+                            description = "Agent message from build",
+                        ),
+                        messageId = "msg_agent",
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Tests are green.").performTouchInput { longClick() }
+        val items = waitForMenuItems(provider)
+        val quote = items.firstOrNull { it.label == "Quote" }
+        assertTrue("agent notice menu should contain Quote", quote != null)
+
+        composeRule.runOnIdle {
+            quote!!.onClick(provider.session)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, quoted.size)
+        assertTrue(quoted.single().isNotBlank())
+        assertTrue("Tests are green.".contains(quoted.single()))
     }
 
     @Test
