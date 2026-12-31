@@ -12,6 +12,7 @@ import dev.blazelight.p4oc.data.remote.dto.SendMessageRequest
 import dev.blazelight.p4oc.data.remote.dto.SessionDto
 import dev.blazelight.p4oc.data.remote.dto.SessionModelDto
 import dev.blazelight.p4oc.data.remote.mapper.SessionMapper
+import dev.blazelight.p4oc.data.session.RepoState
 import dev.blazelight.p4oc.data.session.SessionRepositoryImpl
 import dev.blazelight.p4oc.data.session.Snapshot
 import dev.blazelight.p4oc.data.sidechat.SideChatState
@@ -24,13 +25,13 @@ import dev.blazelight.p4oc.domain.model.SessionStatus
 import dev.blazelight.p4oc.domain.session.SessionId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -77,7 +78,7 @@ data class MainChatRef(
  * [SessionRepositoryImpl]; this manager only projects their latest assistant line into
  * [sideChats] and never keeps a second message buffer.
  */
-@Suppress("LongParameterList", "TooGenericExceptionCaught", "ReturnCount")
+@Suppress("LongParameterList", "TooGenericExceptionCaught", "ReturnCount", "TooManyFunctions")
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SideChatManager(
     private val workspaceClient: WorkspaceClient,
@@ -93,15 +94,42 @@ class SideChatManager(
     private val titleRequested = ConcurrentHashMap.newKeySet<String>()
     private val creationMutex = Mutex()
     private val _mainRoot = MutableStateFlow<Session?>(null)
+    private var sideChatLoadJob: Job? = null
 
     init {
         scope.launch {
-            sessionRepository.state
-                .map { it.snapshot }
-                .distinctUntilChanged()
-                .collect { snapshot ->
-                    _mainRoot.value = resolveMainRoot(snapshot)
+            var previousHydrating = false
+            var loadedMainId: String? = null
+            sessionRepository.state.collect { repoState ->
+                val snapshot = repoState.snapshot
+                _mainRoot.value = resolveMainRoot(snapshot)
+                val hydrating = repoState is RepoState.Hydrating
+                val hydrationFinished = previousHydrating && !hydrating
+                previousHydrating = hydrating
+                val mainId = _mainRoot.value?.id
+                if (mainId != null && !hydrating) {
+                    if (mainId != loadedMainId || hydrationFinished) {
+                        loadedMainId = mainId
+                        sideChatLoadJob?.cancel()
+                        sideChatLoadJob = scope.launch { loadServerSideChats(mainId) }
+                    }
                 }
+            }
+        }
+    }
+
+    private suspend fun loadServerSideChats(mainId: String) {
+        val children = try {
+            sessionRepository.loadSideChats(mainId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w(TAG, "Failed to load side chats (${e::class.simpleName})")
+            return
+        }
+        children.forEach { child ->
+            knownSessions[child.id.value] = child.session
+            sideChatState.register(endpointKey, child.id.value, mainId)
         }
     }
 

@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,5 +98,31 @@ class SessionRepositorySideChatTest {
         coVerify(exactly = 1) { client.createSession(request) }
         assertEquals("created-1", created.id.value)
         assertEquals("Hello", repository.state.value.snapshot.sessions.getValue("created-1").session.title)
+    }
+
+    @Test
+    fun `loadSideChats fetches server children and merges only sidechat sessions into snapshot`() = runTest {
+        val client = mockk<SessionWorkspaceClient>()
+        every { client.workspace } returns workspace
+        val main = sessionDto(id = "main-1", title = "Main", parentID = null)
+        coEvery { client.createSession(any()) } returns main
+        val metadata = JsonObject(mapOf("sidechat" to JsonPrimitive(true)))
+        val side = sessionDto(id = "side-server", title = "From desktop", metadata = metadata)
+        val subagent = sessionDto(id = "sub-1", title = "Subagent", metadata = null)
+        coEvery { client.getSessionChildren("main-1") } returns listOf(side, subagent)
+        val repository = SessionRepositoryImpl(
+            client,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        repository.createSession(CreateSessionRequest(title = "Main"))
+        val loaded = repository.loadSideChats("main-1")
+
+        coVerify(exactly = 1) { client.getSessionChildren("main-1") }
+        assertEquals(listOf("side-server"), loaded.map { it.id.value })
+        val sessions = repository.state.value.snapshot.sessions
+        assertEquals("Main", sessions.getValue("main-1").session.title)
+        assertTrue(sessions.getValue("side-server").session.isSidechat)
+        assertFalse(sessions.containsKey("sub-1"))
     }
 }

@@ -106,6 +106,7 @@ class SideChatManagerTest {
             agentSelections[firstArg()] = secondArg()
         }
         coEvery { api.getMessages(any(), any(), any(), any(), any()) } returns emptyList()
+        coEvery { api.getSessionChildren(any(), any(), any()) } returns emptyList()
     }
 
     @After
@@ -269,6 +270,45 @@ class SideChatManagerTest {
     }
 
     // ── sideChats flow ──────────────────────────────────────────────────────
+
+    @Test
+    fun `sideChats loads existing server side chats and preserves persisted hidden state`() = runTest {
+        val repository = newRepository(sessions = listOf(mainDto(id = MAIN_ID)))
+        coEvery { api.getSessionChildren(MAIN_ID, "/workspace", null) } returns listOf(
+            sideChatDto(id = "side-server-open", title = "From desktop", updatedAt = 300L),
+            sideChatDto(id = "side-server-hidden", title = "Hidden one", updatedAt = 200L),
+        )
+        val state = newSideChatState()
+        state.hide(endpoint, "side-server-hidden")
+        val manager = newManager(repository, state)
+
+        advanceUntilIdle()
+
+        val infos = manager.sideChats.value.associateBy { it.sessionId }
+        assertTrue(infos.getValue("side-server-open").isOpen)
+        assertFalse(infos.getValue("side-server-hidden").isOpen)
+        assertTrue(state.isSideChat(endpoint, "side-server-open"))
+        assertEquals(MAIN_ID, state.mainIdFor(endpoint, "side-server-open"))
+        coVerify(exactly = 1) { api.getSessionChildren(MAIN_ID, "/workspace", null) }
+    }
+
+    @Test
+    fun `sideChats reload server side chats after a root-only hydrate refresh`() = runTest {
+        val repository = newRepository(sessions = listOf(mainDto(id = MAIN_ID)))
+        coEvery { api.getSessionChildren(MAIN_ID, "/workspace", null) } returns listOf(
+            sideChatDto(id = "side-server", title = "From desktop", updatedAt = 300L),
+        )
+        val state = newSideChatState()
+        val manager = newManager(repository, state)
+        advanceUntilIdle()
+        assertTrue(manager.sideChats.value.any { it.sessionId == "side-server" })
+
+        repository.refresh()
+        advanceUntilIdle()
+
+        assertTrue(manager.sideChats.value.any { it.sessionId == "side-server" })
+        coVerify(exactly = 2) { api.getSessionChildren(MAIN_ID, "/workspace", null) }
+    }
 
     @Test
     fun `sideChats lists sidechat children with last line status and open state excluding subagents`() = runTest {

@@ -6,6 +6,7 @@ import dev.blazelight.p4oc.data.remote.dto.UpdateSessionRequest
 import dev.blazelight.p4oc.data.remote.mapper.SessionMapper
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -172,6 +173,41 @@ class V2SideChatApiTest {
         assertTrue(failure != null)
         assertTrue(failure?.message.orEmpty().contains("archival"))
         assertEquals(0, calls)
+    }
+
+    @Test
+    fun `get session children queries location and parentID filter`() = runTest {
+        val requests = mutableListOf<Request>()
+        val child = json.parseToJsonElement(
+            sessionEnvelope(id = "ses_child", parentID = "ses_main", metadata = """{"sidechat":true}"""),
+        ).jsonObject.getValue("data")
+        val api = api { request ->
+            requests += request
+            if (request.url.encodedPath == "/api/session/ses_main") {
+                sessionEnvelope(id = "ses_main", parentID = null)
+            } else {
+                buildJsonObject {
+                    put("data", JsonArray(listOf(child)))
+                    put(
+                        "cursor",
+                        buildJsonObject {
+                            put("previous", kotlinx.serialization.json.JsonNull)
+                            put("next", kotlinx.serialization.json.JsonNull)
+                        },
+                    )
+                }.toString()
+            }
+        }
+
+        val children = api.getSessionChildren("ses_main", "/repo", null)
+
+        assertEquals(2, requests.size)
+        assertEquals("/api/session/ses_main", requests[0].url.encodedPath)
+        assertEquals("/api/session", requests[1].url.encodedPath)
+        assertEquals("ses_main", requests[1].url.queryParameter("parentID"))
+        assertEquals("/repo", requests[1].url.queryParameter("directory"))
+        assertEquals(listOf("ses_child"), children.map { it.id })
+        assertTrue(children.single().metadata?.get("sidechat")?.jsonPrimitive?.boolean == true)
     }
 
     @Test

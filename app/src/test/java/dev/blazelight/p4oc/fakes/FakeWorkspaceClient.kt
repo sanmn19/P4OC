@@ -83,6 +83,10 @@ class FakeWorkspaceClient(
     var listSessionsFailure: Throwable? = null
     var getSessionResults: MutableMap<String, SessionDto> = mutableMapOf()
     var getSessionFailure: Throwable? = null
+    var sessionChildrenByParent: MutableMap<String, List<SessionDto>> = mutableMapOf()
+    var getSessionChildrenFailure: Throwable? = null
+    var getSessionChildrenCalls: Int = 0
+        private set
     var createSessionFailure: Throwable? = null
     var forkSessionResult: SessionDto? = null
     var forkSessionFailure: Throwable? = null
@@ -124,6 +128,12 @@ class FakeWorkspaceClient(
         getSessionCalls += 1
         getSessionFailure?.let { throw it }
         return getSessionResults[id] ?: error("No fake session configured for id: $id")
+    }
+
+    override suspend fun getSessionChildren(id: String): List<SessionDto> {
+        getSessionChildrenCalls += 1
+        getSessionChildrenFailure?.let { throw it }
+        return sessionChildrenByParent[id].orEmpty()
     }
 
     override suspend fun getSessionStatuses(directory: String?): Map<String, SessionStatusDto> {

@@ -153,6 +153,9 @@ class WorkspaceClient(
 
     override suspend fun getSession(id: String): SessionDto = api.getSession(id, directory, workspace = null)
 
+    override suspend fun getSessionChildren(id: String): List<SessionDto> =
+        api.getSessionChildren(id, directory, workspace = null)
+
     suspend fun getVcsInfo(): VcsInfoDto = api.getVcsInfo(directory, workspace = null)
 
     internal suspend fun loadWorkspaceVcsInfo(): WorkspaceVcsInfoDto =

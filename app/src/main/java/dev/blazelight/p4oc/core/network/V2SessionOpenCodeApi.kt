@@ -151,8 +151,9 @@ internal class V2SessionOpenCodeApi(
         directory: String?,
         workspace: String?,
     ): List<SessionDto> {
+        if (workspace != null) unsupported("list session children", "v2 sessions are scoped by location")
         val parent = getSession(id, directory, workspace)
-        return listV2Sessions(directory = parent.directory).filter { it.parentID == id }
+        return listV2Sessions(directory = parent.directory, parentID = id)
     }
 
     override suspend fun getSessionStatuses(directory: String?, workspace: String?): Map<String, SessionStatusDto> {

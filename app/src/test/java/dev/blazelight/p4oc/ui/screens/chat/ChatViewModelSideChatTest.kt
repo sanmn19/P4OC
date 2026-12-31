@@ -142,6 +142,7 @@ class ChatViewModelSideChatTest {
             sessionDtos[id] ?: throw IOException("Unknown session $id")
         }
         coEvery { api.getMessages(any(), any(), any(), any(), any()) } returns emptyList()
+        coEvery { api.getSessionChildren(any(), any(), any()) } returns emptyList()
         coEvery { api.listProjects(any(), any()) } returns emptyList()
         coEvery { api.getSessionStatuses(any(), any()) } returns emptyMap()
 
