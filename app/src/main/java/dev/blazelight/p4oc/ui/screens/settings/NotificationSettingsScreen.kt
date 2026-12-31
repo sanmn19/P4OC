@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -41,8 +40,9 @@ import dev.blazelight.p4oc.core.datastore.NotificationRoutingMode
 import dev.blazelight.p4oc.core.datastore.NotificationSettings
 import dev.blazelight.p4oc.core.datastore.SavedServer
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
-import dev.blazelight.p4oc.core.datastore.VibrationPattern
 import dev.blazelight.p4oc.core.haptic.HapticFeedback
+import dev.blazelight.p4oc.core.haptic.VibrationPattern
+import dev.blazelight.p4oc.core.haptic.VibrationPatterns
 import dev.blazelight.p4oc.core.notification.NotificationDiagnostics
 import dev.blazelight.p4oc.core.notification.NotificationHelper
 import dev.blazelight.p4oc.domain.server.ServerRef
@@ -141,14 +141,17 @@ class NotificationSettingsViewModel constructor(
         viewModelScope.launch { settingsDataStore.updateConnectionSettings(new) }
     }
 
-    fun setVibrationPattern(pattern: VibrationPattern) {
-        val new = _settings.value.copy(vibrationPattern = pattern)
+    fun setVibrationPattern(pattern: VibrationPattern, customLevels: List<Int>) {
+        val new = _settings.value.copy(
+            vibrationPattern = pattern,
+            customVibrationLevels = VibrationPatterns.sanitizeCustom(customLevels),
+        )
         _settings.value = new
         viewModelScope.launch { settingsDataStore.updateNotificationSettings(new) }
     }
 
-    fun previewVibration(pattern: VibrationPattern) {
-        hapticFeedback.preview(pattern)
+    fun previewVibration(pattern: VibrationPattern, customLevels: List<Int>) {
+        hapticFeedback.preview(pattern, customLevels)
     }
 
     /** Posts the same notifications the event pipeline posts, for on-device diagnosis. */
@@ -318,6 +321,7 @@ fun NotificationSettingsScreen(
 
             VibrationPatternRow(
                 pattern = settings.vibrationPattern,
+                customLevels = settings.customVibrationLevels,
                 onClick = { showVibrationPatternDialog = true }
             )
 
@@ -362,9 +366,10 @@ fun NotificationSettingsScreen(
     if (showVibrationPatternDialog) {
         VibrationPatternDialog(
             currentPattern = settings.vibrationPattern,
+            currentCustomLevels = settings.customVibrationLevels,
             onPreview = viewModel::previewVibration,
-            onConfirm = { pattern ->
-                viewModel.setVibrationPattern(pattern)
+            onConfirm = { pattern, customLevels ->
+                viewModel.setVibrationPattern(pattern, customLevels)
                 showVibrationPatternDialog = false
             },
             onDismiss = { showVibrationPatternDialog = false }
@@ -557,8 +562,10 @@ private fun RoutingModePicker(
 }
 
 @Composable
+@Suppress("FunctionNaming")
 private fun VibrationPatternRow(
     pattern: VibrationPattern,
+    customLevels: List<Int>,
     onClick: () -> Unit,
 ) {
     val theme = LocalOpenCodeTheme.current
@@ -589,7 +596,7 @@ private fun VibrationPatternRow(
                     color = theme.text
                 )
                 Text(
-                    text = stringResource(pattern.labelRes()),
+                    text = vibrationPatternSummary(pattern, customLevels),
                     style = MaterialTheme.typography.bodySmall,
                     color = theme.textMuted
                 )
@@ -605,71 +612,6 @@ private fun VibrationPatternRow(
         thickness = Sizing.dividerThickness,
         color = theme.borderSubtle
     )
-}
-
-@Composable
-private fun VibrationPatternDialog(
-    currentPattern: VibrationPattern,
-    onPreview: (VibrationPattern) -> Unit,
-    onConfirm: (VibrationPattern) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var selectedPattern by remember(currentPattern) { mutableStateOf(currentPattern) }
-
-    TuiAlertDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(R.string.notification_vibration_pattern),
-        icon = Icons.Default.Vibration,
-        confirmButton = {
-            TuiButton(onClick = { onConfirm(selectedPattern) }) {
-                Text(stringResource(R.string.button_done))
-            }
-        },
-        dismissButton = {
-            TuiTextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.button_cancel))
-            }
-        },
-        modifier = Modifier.testTag("vibration_pattern_dialog"),
-    ) {
-        VibrationPattern.entries.forEach { pattern ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectable(
-                        selected = selectedPattern == pattern,
-                        role = Role.RadioButton,
-                    ) {
-                        selectedPattern = pattern
-                        onPreview(pattern)
-                    }
-                    .testTag("vibration_pattern_${pattern.storageValue}")
-                    .padding(vertical = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = selectedPattern == pattern,
-                    onClick = null,
-                )
-                Text(
-                    text = stringResource(pattern.labelRes()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LocalOpenCodeTheme.current.text
-                )
-            }
-        }
-    }
-}
-
-private fun VibrationPattern.labelRes(): Int = when (this) {
-    VibrationPattern.None -> R.string.vibration_pattern_none
-    VibrationPattern.Tick -> R.string.vibration_pattern_tick
-    VibrationPattern.Click -> R.string.vibration_pattern_click
-    VibrationPattern.HeavyClick -> R.string.vibration_pattern_heavy_click
-    VibrationPattern.DoubleClick -> R.string.vibration_pattern_double_click
-    VibrationPattern.LongPulse -> R.string.vibration_pattern_long_pulse
-    VibrationPattern.DoubleLongPulse -> R.string.vibration_pattern_double_long_pulse
 }
 
 @Composable

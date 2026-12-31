@@ -75,6 +75,11 @@ object Sizing {
     // Chat media
     val chatAttachmentPreviewMaxHeight: Dp = 240.dp
 
+    // Vibration pattern graph
+    val vibrationGraphPreviewHeight: Dp = 72.dp
+    val vibrationGraphEditorHeight: Dp = 104.dp
+    val vibrationAxisWidth: Dp = 24.dp
+
     // Component-specific
     // Knob-slider switch (design): 36x20 track, 14x14 sliding knob, 2dp inset
     val switchTrackWidth: Dp = 36.dp

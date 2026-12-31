@@ -1151,7 +1151,7 @@ class ChatViewModel constructor(
 
     private fun handleResponseCompleted() {
         val settings = notificationSettings.value
-        hapticFeedback.vibrate(settings.vibrationPattern)
+        hapticFeedback.vibrate(settings.vibrationPattern, settings.customVibrationLevels)
     }
 
     private fun resolveRunNotice(

@@ -8,6 +8,8 @@ import dev.blazelight.p4oc.core.datastore.SessionComposerSelection
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.datastore.VisualSettings
 import dev.blazelight.p4oc.core.haptic.HapticFeedback
+import dev.blazelight.p4oc.core.haptic.VibrationPattern
+import dev.blazelight.p4oc.core.haptic.VibrationPatterns
 import dev.blazelight.p4oc.core.log.AppLog
 import dev.blazelight.p4oc.core.network.ConnectionState
 import dev.blazelight.p4oc.core.network.OpenCodeApi
@@ -416,6 +418,42 @@ class ChatViewModelTest {
 
         assertFalse(vm.hasUnreadResponse.value)
         assertEquals(SessionPresence.IDLE, vm.sessionConnectionState.value)
+    }
+
+    @Test
+    fun responseCompletion_defaultSettingsVibrateWithTripleBuzz() = runTest {
+        createViewModel()
+
+        emitEvent(OpenCodeEvent.SessionStatusChanged("session-1", SessionStatus.Busy))
+        emitEvent(OpenCodeEvent.SessionStatusChanged("session-1", SessionStatus.Idle))
+        flushMessages()
+
+        verify(exactly = 1) {
+            hapticFeedback.vibrate(
+                VibrationPattern.TripleBuzz,
+                VibrationPatterns.DEFAULT_CUSTOM_LEVELS,
+            )
+        }
+    }
+
+    @Test
+    fun responseCompletion_customPatternPassesSavedLevelsToHaptic() = runTest {
+        val customLevels = VibrationPatterns.sanitizeCustom(listOf(2, 2, 0, 0, 4))
+        every { settingsDataStore.notificationSettings } returns flowOf(
+            NotificationSettings(
+                vibrationPattern = VibrationPattern.Custom,
+                customVibrationLevels = customLevels,
+            )
+        )
+        createViewModel()
+
+        emitEvent(OpenCodeEvent.SessionStatusChanged("session-1", SessionStatus.Busy))
+        emitEvent(OpenCodeEvent.SessionStatusChanged("session-1", SessionStatus.Idle))
+        flushMessages()
+
+        verify(exactly = 1) {
+            hapticFeedback.vibrate(VibrationPattern.Custom, customLevels)
+        }
     }
 
     @Test
@@ -915,7 +953,7 @@ class ChatViewModelTest {
         // cancelling itself mid-run.
         assertTrue(vm.uiState.value.isBusy)
         assertNull(vm.uiState.value.error)
-        verify(exactly = 0) { hapticFeedback.vibrate(any()) }
+        verify(exactly = 0) { hapticFeedback.vibrate(any(), any()) }
         coVerify(exactly = 4) { api.getSessionStatuses("/test", null) }
     }
 
@@ -1022,7 +1060,7 @@ class ChatViewModelTest {
         val vm = createViewModel(repository = repo)
 
         // The subscription snapshot is a baseline, not a fresh completion: no haptic, no unread.
-        verify(exactly = 0) { hapticFeedback.vibrate(any()) }
+        verify(exactly = 0) { hapticFeedback.vibrate(any(), any()) }
         assertFalse(vm.uiState.value.isBusy)
         assertFalse(vm.hasUnreadResponse.value)
     }

@@ -1037,12 +1037,30 @@
     <string name="notification_completion_desc">Post a notification when the assistant finishes</string>
     <string name="notification_vibration_pattern">Vibration pattern</string>
     <string name="vibration_pattern_none">Off</string>
-    <string name="vibration_pattern_tick">Tick</string>
-    <string name="vibration_pattern_click">Click</string>
-    <string name="vibration_pattern_heavy_click">Heavy click</string>
-    <string name="vibration_pattern_double_click">Double click</string>
-    <string name="vibration_pattern_long_pulse">Long pulse</string>
-    <string name="vibration_pattern_double_long_pulse">2x long pulse</string>
+    <string name="vibration_pattern_triple_buzz">Triple buzz</string>
+    <string name="vibration_pattern_double_pulse">Double pulse</string>
+    <string name="vibration_pattern_ramp">Ramp</string>
+    <string name="vibration_pattern_sos">SOS</string>
+    <string name="vibration_pattern_custom">Custom</string>
+    <string name="vibration_pattern_song_seven_nation_army">Seven Nation Army</string>
+    <string name="vibration_pattern_song_imperial_march">Imperial March</string>
+    <string name="vibration_pattern_song_megalovania">Megalovania</string>
+    <string name="vibration_pattern_song_tetris">Tetris Theme</string>
+    <string name="vibration_pattern_song_mario">Super Mario Bros.</string>
+    <string name="vibration_pattern_song_we_will_rock_you">We Will Rock You</string>
+    <string name="vibration_pattern_song_sandstorm">Sandstorm</string>
+    <string name="vibration_pattern_song_jaws">Jaws</string>
+    <string name="vibration_section_patterns">Patterns</string>
+    <string name="vibration_section_song_hooks">Song hooks</string>
+    <string name="vibration_pattern_summary">%1$s · %2$d ms</string>
+    <string name="vibration_pattern_preview">Preview</string>
+    <string name="vibration_axis_ms">%1$d ms</string>
+    <string name="vibration_editor_title">Custom pattern</string>
+    <string name="vibration_editor_hint">Drag across the grid to shape the buzz. X is time, Y is amplitude; the bottom band is off.</string>
+    <string name="vibration_graph_desc">Amplitude over time, %1$d milliseconds</string>
+    <string name="vibration_editor_empty">Add at least one buzz to save.</string>
+    <string name="vibration_editor_clear">Clear</string>
+    <string name="vibration_editor_save">Save pattern</string>
     <string name="button_done">Done</string>
 
     <!-- Connection Status -->

@@ -6,6 +6,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import dev.blazelight.p4oc.core.haptic.VibrationPattern
+import dev.blazelight.p4oc.core.haptic.VibrationPatterns
 import dev.blazelight.p4oc.core.log.AppLog
 import dev.blazelight.p4oc.core.network.ServerUrl
 import dev.blazelight.p4oc.core.security.CredentialStore
@@ -223,6 +225,7 @@ class SettingsDataStore constructor(
         private val KEY_NOTIFY_QUESTIONS = booleanPreferencesKey("notify_questions")
         private val KEY_NOTIFY_VIBRATE_ON_COMPLETION = booleanPreferencesKey("notify_vibrate_on_completion")
         private val KEY_NOTIFY_VIBRATION_PATTERN = stringPreferencesKey("notify_vibration_pattern")
+        private val KEY_NOTIFY_CUSTOM_VIBRATION_LEVELS = stringPreferencesKey("notify_custom_vibration_levels")
         private val KEY_NOTIFY_ON_COMPLETION = booleanPreferencesKey("notify_on_completion")
         private val KEY_NOTIFY_SERVER_ROUTING = stringPreferencesKey("notify_server_routing")
 
@@ -812,8 +815,13 @@ class SettingsDataStore constructor(
             enabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true,
             permissionRequests = prefs[KEY_NOTIFY_PERMISSIONS] ?: true,
             questions = prefs[KEY_NOTIFY_QUESTIONS] ?: true,
-            vibrationPattern = prefs[KEY_NOTIFY_VIBRATION_PATTERN]?.toVibrationPattern()
-                ?: if (prefs[KEY_NOTIFY_VIBRATE_ON_COMPLETION] == true) VibrationPattern.Tick else VibrationPattern.None,
+            vibrationPattern = resolveVibrationPattern(
+                storedPattern = prefs[KEY_NOTIFY_VIBRATION_PATTERN],
+                legacyVibrateOnCompletion = prefs[KEY_NOTIFY_VIBRATE_ON_COMPLETION],
+            ),
+            customVibrationLevels = VibrationPatterns.decodeCustom(
+                prefs[KEY_NOTIFY_CUSTOM_VIBRATION_LEVELS]
+            ) ?: VibrationPatterns.DEFAULT_CUSTOM_LEVELS,
             notifyOnCompletion = prefs[KEY_NOTIFY_ON_COMPLETION] ?: true,
             serverRouting = decodeServerRouting(prefs[KEY_NOTIFY_SERVER_ROUTING]),
         )
@@ -825,6 +833,9 @@ class SettingsDataStore constructor(
             prefs[KEY_NOTIFY_PERMISSIONS] = settings.permissionRequests
             prefs[KEY_NOTIFY_QUESTIONS] = settings.questions
             prefs[KEY_NOTIFY_VIBRATION_PATTERN] = settings.vibrationPattern.storageValue
+            prefs[KEY_NOTIFY_CUSTOM_VIBRATION_LEVELS] = VibrationPatterns.encodeCustom(
+                settings.customVibrationLevels
+            )
             prefs[KEY_NOTIFY_ON_COMPLETION] = settings.notifyOnCompletion
             prefs.remove(KEY_NOTIFY_VIBRATE_ON_COMPLETION)
             val encodedRouting = encodeServerRouting(settings.serverRouting)
@@ -1308,11 +1319,27 @@ data class NotificationSettings(
     val enabled: Boolean = true,
     val permissionRequests: Boolean = true,
     val questions: Boolean = true,
-    val vibrationPattern: VibrationPattern = VibrationPattern.None,
+    val vibrationPattern: VibrationPattern = VibrationPattern.default,
+    val customVibrationLevels: List<Int> = VibrationPatterns.DEFAULT_CUSTOM_LEVELS,
     val notifyOnCompletion: Boolean = true,
     /** Per-server notification routing, keyed by endpointKey. Absent = All (design 18). */
     val serverRouting: Map<String, NotificationRoutingMode> = emptyMap(),
 )
+
+/**
+ * Resolves the stored pattern, migrating older preference shapes:
+ * - no stored pattern and no legacy switch -> the new Triple buzz default
+ * - legacy vibrate-on-completion switch explicitly off -> Off
+ * - fixed system-effect ids ("tick", "click", ...) -> the Triple buzz default
+ */
+internal fun resolveVibrationPattern(
+    storedPattern: String?,
+    legacyVibrateOnCompletion: Boolean?,
+): VibrationPattern = when {
+    storedPattern != null -> VibrationPattern.fromStorage(storedPattern)
+    legacyVibrateOnCompletion == false -> VibrationPattern.Off
+    else -> VibrationPattern.default
+}
 
 /**
  * Per-server notification routing (design 18).
@@ -1330,20 +1357,6 @@ enum class NotificationRoutingMode(val storageValue: String) {
             entries.firstOrNull { it.storageValue == value } ?: All
     }
 }
-
-enum class VibrationPattern(val storageValue: String) {
-    None("none"),
-    Tick("tick"),
-    Click("click"),
-    HeavyClick("heavy_click"),
-    DoubleClick("double_click"),
-    LongPulse("long_pulse"),
-    DoubleLongPulse("double_long_pulse"),
-}
-
-fun String.toVibrationPattern(): VibrationPattern = VibrationPattern.entries
-    .firstOrNull { it.storageValue == this }
-    ?: VibrationPattern.None
 
 data class ConnectionSettings(
     val autoReconnect: Boolean = true,
