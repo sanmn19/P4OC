@@ -1,8 +1,11 @@
 package dev.blazelight.p4oc.ui.tabs
 
+import dev.blazelight.p4oc.data.sidechat.SideChatState
 import dev.blazelight.p4oc.domain.server.ServerRef
 import dev.blazelight.p4oc.domain.server.WorkspaceKey
 import dev.blazelight.p4oc.ui.navigation.Screen
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +56,48 @@ class TabManagerSideChatNavigationTest {
 
         assertEquals(side.id, manager.activeTabId.value)
         assertEquals(tabsBefore, manager.tabs.value.size)
+    }
+
+    @Test
+    fun `focusing existing side chat tab with focusInput requests pending composer focus`() {
+        val state = mockk<SideChatState>(relaxed = true)
+        val manager = TabManager(state)
+        val main = manager.createChatTab(
+            route = Screen.Chat.createRoute("main-1"),
+            sessionId = "main-1",
+            title = "Main",
+        )
+        val side = manager.createChatTab(
+            route = Screen.Chat.createRoute("side-1", focusInput = true),
+            sessionId = "side-1",
+            title = "Side",
+            isSidechat = true,
+            focus = false,
+        )
+        manager.focusTab(main.id)
+
+        manager.focusOrOpenSessionTab(server, workspace, "side-1", focusInput = true)
+
+        assertEquals(side.id, manager.activeTabId.value)
+        verify(exactly = 1) { state.requestPendingInputFocus(server.endpointKey, "side-1") }
+    }
+
+    @Test
+    fun `focusing existing side chat tab without focusInput does not request composer focus`() {
+        val state = mockk<SideChatState>(relaxed = true)
+        val manager = TabManager(state)
+        val side = manager.createChatTab(
+            route = Screen.Chat.createRoute("side-1"),
+            sessionId = "side-1",
+            title = "Side",
+            isSidechat = true,
+            focus = false,
+        )
+
+        manager.focusOrOpenSessionTab(server, workspace, "side-1")
+
+        assertEquals(side.id, manager.activeTabId.value)
+        verify(exactly = 0) { state.requestPendingInputFocus(any(), any()) }
     }
 
     @Test

@@ -265,6 +265,7 @@ private fun CodeFenceBlock(
                 text = highlighted,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 color = colors.text,
+                softWrap = false,
             )
         }
     }

@@ -818,7 +818,7 @@ fun ChatScreen(
                 ChatComposerQuoteWiring(
                     uiState = uiState,
                     onRemoveQuote = viewModel::removeQuote,
-                ) { quoteText, onRemoveQuote, focusRequestId ->
+                ) { quoteText, quoteTruncated, onRemoveQuote, focusRequestId ->
                     CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
                         ChatInputBar(
                             value = uiState.inputText,
@@ -884,6 +884,7 @@ fun ChatScreen(
                                 }
                             },
                             quoteText = quoteText,
+                            quoteTruncated = quoteTruncated,
                             onRemoveQuote = onRemoveQuote,
                         )
                     }
@@ -1461,7 +1462,11 @@ internal fun ChatSideChatWiring(
         isSubAgent = isSubAgent,
         mainChat = mainChat,
         sideChats = sideChats,
-        onOpenSideChat = { sideChatId -> onOpenSideChat?.invoke(sideChatId) },
+        onOpenSideChat = { sideChatId ->
+            // Route row taps through the ViewModel so the side chat is marked open/active and the
+            // single request flow below performs navigation.
+            reopenSideChat(sideChatId)
+        },
         onCloseSideChat = { sideChatId ->
             closeSideChat(sideChatId)
             onCloseSideChatTab?.invoke(sideChatId)
@@ -1496,12 +1501,14 @@ internal fun ChatComposerQuoteWiring(
     onRemoveQuote: () -> Unit,
     content: @Composable (
         quoteText: String,
+        quoteTruncated: Boolean,
         onRemoveQuote: () -> Unit,
         focusRequestId: Long,
     ) -> Unit,
 ) {
     content(
         uiState.quoteText,
+        uiState.quoteTruncated,
         onRemoveQuote,
         uiState.composerFocusRequestId,
     )

@@ -205,4 +205,27 @@ class SideChatStateTest {
         assertNull(state.consumePendingQuote(endpoint, "side-1"))
         assertNull(state.consumePendingQuote("https://b", "side-1"))
     }
+
+    @Test
+    fun `pending quote carries truncation flag`() = runTest {
+        val state = newState()
+
+        state.putPendingQuote(endpoint, "side-1", "bounded", truncated = true)
+
+        val entry = state.consumePendingQuoteEntry(endpoint, "side-1")
+        assertEquals("bounded", entry?.text)
+        assertTrue(entry?.truncated == true)
+        assertNull(state.consumePendingQuoteEntry(endpoint, "side-1"))
+    }
+
+    @Test
+    fun `pending input focus is consumed once per session and endpoint`() = runTest {
+        val state = newState()
+
+        state.requestPendingInputFocus(endpoint, "session-1")
+
+        assertTrue(state.consumePendingInputFocus(endpoint, "session-1"))
+        assertFalse(state.consumePendingInputFocus(endpoint, "session-1"))
+        assertFalse(state.consumePendingInputFocus("https://b", "session-1"))
+    }
 }

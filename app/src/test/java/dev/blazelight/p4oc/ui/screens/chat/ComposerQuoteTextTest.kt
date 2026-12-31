@@ -87,6 +87,14 @@ class ComposerQuoteTextTest {
     }
 
     @Test
+    fun isQuoteTruncated_onlyTrueWhenTrimmedSelectionExceedsLimit() {
+        assertFalse(isQuoteTruncated("x".repeat(MAX_QUOTE_CHARS)))
+        assertFalse(isQuoteTruncated("  " + "x".repeat(MAX_QUOTE_CHARS) + "  "))
+        assertTrue(isQuoteTruncated("x".repeat(MAX_QUOTE_CHARS + 1)))
+        assertTrue(isQuoteTruncated("  " + "x".repeat(MAX_QUOTE_CHARS + 1) + "  "))
+    }
+
+    @Test
     fun composerHasContent_countsTextAttachmentsAndQuote() {
         assertTrue(composerHasContent("", 0, "> a"))
         assertFalse(composerHasContent("", 0, ""))
@@ -182,7 +190,29 @@ class ChatViewModelComposerQuoteTextTest {
         vm.removeQuote()
 
         assertEquals("", vm.uiState.value.quoteText)
+        assertFalse(vm.uiState.value.quoteTruncated)
         assertNull(savedStateHandle.get<String>("chat_quote_text"))
+        assertNull(savedStateHandle.get<Boolean>("chat_quote_truncated"))
+    }
+
+    @Test
+    fun setQuote_oversizedSelection_setsAndPersistsTruncationIndicator() = runTest {
+        val savedStateHandle = SavedStateHandle(mapOf(Screen.Chat.ARG_SESSION_ID to "session-1"))
+        val vm = createViewModel(savedStateHandle)
+
+        vm.setQuote("  " + "x".repeat(MAX_QUOTE_CHARS + 25) + "  ")
+
+        assertEquals(MAX_QUOTE_CHARS, vm.uiState.value.quoteText.length)
+        assertTrue(vm.uiState.value.quoteTruncated)
+        assertEquals(true, savedStateHandle.get<Boolean>("chat_quote_truncated"))
+
+        val recreated = createViewModel(savedStateHandle)
+        assertTrue(recreated.uiState.value.quoteTruncated)
+        assertEquals(MAX_QUOTE_CHARS, recreated.uiState.value.quoteText.length)
+
+        recreated.setQuote("short")
+        assertFalse(recreated.uiState.value.quoteTruncated)
+        assertNull(savedStateHandle.get<Boolean>("chat_quote_truncated"))
     }
 
     @Test

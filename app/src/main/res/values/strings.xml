@@ -326,6 +326,7 @@
     <string name="chat_action_attach">Attach file</string>
     <string name="chat_action_remove_attachment">Remove file %1$s</string>
     <string name="composer_quote_label">Quoted</string>
+    <string name="composer_quote_truncated">truncated at %1$d chars</string>
     <string name="composer_quote_remove">Remove quote</string>
     <string name="chat_disabled_disconnected">Disconnected</string>
     <string name="chat_disabled_empty">Message is empty</string>

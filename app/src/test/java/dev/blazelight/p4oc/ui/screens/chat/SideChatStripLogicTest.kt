@@ -38,6 +38,33 @@ class SideChatStripLogicTest {
     }
 
     @Test
+    fun pinnedSideChats_activeChatComesFirstEvenWhenOlder() {
+        val chats = listOf(
+            sideChat("newer-inactive", updatedAt = 100L),
+            sideChat("older-active", updatedAt = 10L, isActive = true),
+            sideChat("newest-inactive", updatedAt = 200L),
+        )
+
+        val (pinned, overflow) = pinnedSideChats(chats)
+
+        assertEquals(listOf("older-active", "newest-inactive", "newer-inactive"), pinned.map { it.sessionId })
+        assertEquals(0, overflow)
+    }
+
+    @Test
+    fun pinnedSideChats_activeClosedChatIsNotPinned() {
+        val chats = listOf(
+            sideChat("active-closed", updatedAt = 100L, isOpen = false, isActive = true),
+            sideChat("open", updatedAt = 10L),
+        )
+
+        val (pinned, overflow) = pinnedSideChats(chats)
+
+        assertEquals(listOf("open"), pinned.map { it.sessionId })
+        assertEquals(0, overflow)
+    }
+
+    @Test
     fun pinnedSideChats_exactlyLimit_hasNoOverflow() {
         val chats = (1..MAX_PINNED_SIDE_CHATS).map { sideChat("s$it", updatedAt = it.toLong()) }
 
@@ -83,6 +110,7 @@ class SideChatStripLogicTest {
         id: String,
         updatedAt: Long,
         isOpen: Boolean = true,
+        isActive: Boolean = false,
     ) = SideChatInfo(
         sessionId = id,
         mainSessionId = "ses_main",
@@ -91,5 +119,6 @@ class SideChatStripLogicTest {
         status = null,
         lastLine = null,
         isOpen = isOpen,
+        isActive = isActive,
     )
 }

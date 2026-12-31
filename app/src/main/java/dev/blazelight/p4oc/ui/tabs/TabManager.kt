@@ -60,13 +60,23 @@ class TabManager(
         workspaceKey: WorkspaceKey,
         serverRef: ServerRef,
         focus: Boolean = true
-    ): TabInstance = addTab(
-        tab = TabInstance(
-            TabState(workspaceKey = workspaceKey, serverRef = serverRef),
-            startRoute = startRoute,
-        ),
-        focus = focus,
-    )
+    ): TabInstance {
+        val routeSessionId = TabChatRouteCodec.chatSessionId(startRoute)
+        val isSidechat = routeSessionId != null &&
+            sideChatState?.isSideChat(serverRef.endpointKey, routeSessionId) == true
+        return addTab(
+            tab = TabInstance(
+                TabState(
+                    sessionId = routeSessionId,
+                    sessionIsSidechat = isSidechat,
+                    workspaceKey = workspaceKey,
+                    serverRef = serverRef,
+                ),
+                startRoute = startRoute,
+            ),
+            focus = focus,
+        )
+    }
 
     private fun addTab(tab: TabInstance, focus: Boolean): TabInstance {
         val tabToAdd = if (tab.isPinnedHome) TabInstance.home() else tab
@@ -109,15 +119,7 @@ class TabManager(
         val closing = currentTabs[tabIndex]
         if (closing.isPinnedHome) return
 
-        val closingSessionId = closing.sessionId
-        val closingEndpointKey = closing.serverRef?.endpointKey
-        if (closingSessionId != null && closingEndpointKey != null) {
-            val isSideChat = closing.sessionIsSidechat ||
-                sideChatState?.isSideChat(closingEndpointKey, closingSessionId) == true
-            if (isSideChat) {
-                sideChatState?.hide(closingEndpointKey, closingSessionId)
-            }
-        }
+        hideIfSideChat(closing)
         val isActive = _activeTabId.value == tabId
 
         // Remove the tab
@@ -189,6 +191,9 @@ class TabManager(
     ): TabInstance {
         val existing = findSessionTab(serverRef = serverRef, workspaceKey = workspaceKey, sessionId = sessionId)
         if (existing != null) {
+            if (focusInput) {
+                sideChatState?.requestPendingInputFocus(serverRef.endpointKey, sessionId)
+            }
             focusTab(existing.id)
             return existing
         }
@@ -241,10 +246,22 @@ class TabManager(
 
     /**
      * Clear a tab's session binding.
-     * Call when navigating away from a chat screen.
+     * Call when navigating away from a chat screen. Leaving a side-chat tab also closes/hides
+     * the side chat, matching the spec's back-to-close path.
      */
     fun clearTabSession(tabId: String) {
+        _tabs.value.firstOrNull { it.id == tabId }?.let(::hideIfSideChat)
         updateTabSession(tabId, null, null)
+    }
+
+    private fun hideIfSideChat(tab: TabInstance) {
+        val sessionId = tab.sessionId ?: return
+        val endpointKey = tab.serverRef?.endpointKey ?: return
+        val isSideChat = tab.sessionIsSidechat ||
+            sideChatState?.isSideChat(endpointKey, sessionId) == true
+        if (isSideChat) {
+            sideChatState?.hide(endpointKey, sessionId)
+        }
     }
 
     /**
@@ -317,11 +334,14 @@ class TabManager(
             val route = persisted.sessionId?.let { TabChatRouteCodec.chatRoute(it) }
                 ?: persisted.startRoute.takeIf { it.isNotBlank() }
                 ?: Screen.Sessions.route
+            val isSidechat = persisted.sessionId != null &&
+                sideChatState?.isSideChat(serverEndpointKey, persisted.sessionId) == true
             TabInstance(
                 state = TabState(
                     id = persisted.id,
                     sessionId = persisted.sessionId,
                     sessionTitle = persisted.sessionTitle,
+                    sessionIsSidechat = isSidechat,
                     workspaceKey = workspaceKey,
                     serverRef = serverRef,
                 ),

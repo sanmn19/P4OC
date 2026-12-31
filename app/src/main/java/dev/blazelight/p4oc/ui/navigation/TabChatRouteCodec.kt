@@ -23,6 +23,16 @@ object TabChatRouteCodec {
         return "chat/${sessionId.routeEncode()}"
     }
 
+    /** Extracts the session id from a chat route, ignoring any query arguments. */
+    fun chatSessionId(route: String): String? {
+        val path = route.substringBefore('?')
+        val encoded = path.takeIf { it.startsWith("chat/") }?.removePrefix("chat/")
+        return encoded
+            ?.takeIf { it.isNotEmpty() && '/' !in it }
+            ?.routeDecode()
+            ?.takeIf { it.isNotBlank() }
+    }
+
     fun decode(route: String): TabChatRoute? {
         val segments = route.split("/")
         if (segments.size != 4) return null

@@ -34,10 +34,14 @@ internal const val MAX_PINNED_SIDE_CHATS = 3
  * overflow count hidden behind the "+N more side chats" picker affordance.
  *
  * Closed/hidden side chats never appear in the strip; open chats are ordered most recently
- * updated first so the active conversation stays at the top.
+ * active first, then most recently updated, so the active conversation stays at the top.
  */
 internal fun pinnedSideChats(sideChats: List<SideChatInfo>): Pair<List<SideChatInfo>, Int> {
-    val open = sideChats.filter { it.isOpen }.sortedByDescending { it.updatedAt }
+    val open = sideChats
+        .filter { it.isOpen }
+        .sortedWith(
+            compareByDescending<SideChatInfo> { it.isActive }.thenByDescending { it.updatedAt },
+        )
     val pinned = open.take(MAX_PINNED_SIDE_CHATS)
     return pinned to (open.size - pinned.size)
 }

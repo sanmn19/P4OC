@@ -10,6 +10,10 @@ internal const val MAX_QUOTE_CHARS = 4000
 internal fun normalizeQuoteSelection(text: String): String =
     text.trim().take(MAX_QUOTE_CHARS)
 
+/** True when trimming and bounding [text] would discard part of the selection. */
+internal fun isQuoteTruncated(text: String): Boolean =
+    text.trim().length > MAX_QUOTE_CHARS
+
 /**
  * Builds the prompt payload for a composer quote:
  * - a blank quote leaves the typed text untouched,

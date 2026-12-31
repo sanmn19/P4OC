@@ -75,20 +75,30 @@ class ChatScreenWiringUiTest {
     }
 
     @Test
-    fun closingPinnedRow_closesSideChatAndTab_andRowTapOpensSideChat() {
+    fun closingPinnedRow_closesSideChatAndTab_andRowTapRoutesThroughViewModelThenOpens() {
         val closed = mutableListOf<String>()
         val closedTabs = mutableListOf<String>()
-        val opened = mutableListOf<String>()
+        val reopened = mutableListOf<String>()
+        val opened = CopyOnWriteArrayList<String>()
+        val events = CopyOnWriteArrayList<String>()
+        val requests = MutableSharedFlow<String>(extraBufferCapacity = 16)
         composeRule.setContent {
             PocketCodeTheme {
                 ChatSideChatWiring(
                     isSubAgent = false,
                     sideChats = listOf(sideChatInfo("s1", title = "One", updatedAt = 5L)),
                     mainChat = null,
-                    openSideChatRequests = emptyFlow(),
+                    openSideChatRequests = requests,
                     closeSideChat = { closed += it },
-                    reopenSideChat = {},
-                    onOpenSideChat = { opened += it },
+                    reopenSideChat = { sideChatId ->
+                        reopened += sideChatId
+                        events += "reopen:$sideChatId"
+                        requests.tryEmit(sideChatId)
+                    },
+                    onOpenSideChat = {
+                        events += "open:$it"
+                        opened += it
+                    },
                     onOpenMainChat = {},
                     onCloseSideChatTab = { closedTabs += it },
                     showPicker = false,
@@ -99,11 +109,15 @@ class ChatScreenWiringUiTest {
 
         composeRule.onNodeWithTag("side_chat_close_s1").performClick()
         composeRule.onNodeWithTag("side_chat_row_s1").performClick()
+        composeRule.waitUntil(timeoutMillis = 2_000L) { opened.size == 1 }
+        composeRule.waitForIdle()
 
         composeRule.runOnIdle {
             assertEquals(listOf("s1"), closed)
             assertEquals(listOf("s1"), closedTabs)
-            assertEquals(listOf("s1"), opened)
+            assertEquals(listOf("s1"), reopened)
+            assertEquals(listOf("s1"), opened.toList())
+            assertEquals(listOf("reopen:s1", "open:s1"), events.toList())
         }
     }
 
@@ -169,15 +183,21 @@ class ChatScreenWiringUiTest {
     }
 
     @Test
-    fun quoteCard_removeCallback_andFocusToken_wiredFromChatUiState() {
-        val state = mutableStateOf(ChatUiState(quoteText = "quoted line", composerFocusRequestId = 0L))
+    fun quoteCard_removeCallback_truncationAndFocusToken_wiredFromChatUiState() {
+        val state = mutableStateOf(
+            ChatUiState(
+                quoteText = "quoted line",
+                quoteTruncated = true,
+                composerFocusRequestId = 0L,
+            ),
+        )
         val removeCalls = AtomicInteger()
         composeRule.setContent {
             PocketCodeTheme {
                 ChatComposerQuoteWiring(
                     uiState = state.value,
                     onRemoveQuote = { removeCalls.incrementAndGet() },
-                ) { quoteText, onRemoveQuote, focusRequestId ->
+                ) { quoteText, quoteTruncated, onRemoveQuote, focusRequestId ->
                     ChatInputBar(
                         value = "",
                         onValueChange = {},
@@ -185,6 +205,7 @@ class ChatScreenWiringUiTest {
                         isLoading = false,
                         enabled = true,
                         quoteText = quoteText,
+                        quoteTruncated = quoteTruncated,
                         onRemoveQuote = onRemoveQuote,
                         focusRequestId = focusRequestId,
                     )
@@ -194,6 +215,7 @@ class ChatScreenWiringUiTest {
 
         composeRule.onNodeWithTag("composer_quote").assertIsDisplayed()
         composeRule.onNodeWithText("quoted line", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("composer_quote_truncated").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_input").assertIsNotFocused()
 
         composeRule.runOnIdle { state.value = state.value.copy(composerFocusRequestId = 1L) }
@@ -203,8 +225,8 @@ class ChatScreenWiringUiTest {
         composeRule.onNodeWithTag("composer_quote_remove").performClick()
         composeRule.runOnIdle {
             assertEquals(1, removeCalls.get())
-            // Mirrors viewModel.removeQuote() clearing ChatUiState.quoteText.
-            state.value = state.value.copy(quoteText = "")
+            // Mirrors viewModel.removeQuote() clearing ChatUiState quote state.
+            state.value = state.value.copy(quoteText = "", quoteTruncated = false)
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("composer_quote").assertDoesNotExist()

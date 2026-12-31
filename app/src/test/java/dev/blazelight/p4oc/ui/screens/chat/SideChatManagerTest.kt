@@ -640,8 +640,50 @@ class SideChatManagerTest {
         assertEquals(MAIN_ID, state.mainIdFor(endpoint, "side-b"))
         assertTrue(state.isSideChat(endpoint, "side-b"))
         assertFalse(state.isHidden(endpoint, "side-b"))
+        assertEquals("side-b", state.activeFor(endpoint, MAIN_ID))
         assertFalse(state.isSideChat(endpoint, "sub-1"))
         assertNull(state.mainIdFor(endpoint, "sub-1"))
+    }
+
+    @Test
+    fun `sideChats marks active sidechat and follows active changes`() = runTest {
+        val repository = newRepository(
+            sessions = listOf(
+                mainDto(),
+                sideChatDto(id = "side-a", updatedAt = 100L),
+                sideChatDto(id = "side-b", updatedAt = 200L),
+            ),
+        )
+        val state = newSideChatState()
+        state.markActive(endpoint, MAIN_ID, "side-a")
+        val manager = newManager(repository, state)
+        advanceUntilIdle()
+
+        val initial = manager.sideChats.value.associateBy { it.sessionId }
+        assertTrue(initial.getValue("side-a").isActive)
+        assertFalse(initial.getValue("side-b").isActive)
+
+        state.markActive(endpoint, MAIN_ID, "side-b")
+        advanceUntilIdle()
+
+        val updated = manager.sideChats.value.associateBy { it.sessionId }
+        assertFalse(updated.getValue("side-a").isActive)
+        assertTrue(updated.getValue("side-b").isActive)
+    }
+
+    @Test
+    fun `openOrCreateSideChat propagates quote truncation flag to pending quote`() = runTest {
+        val repository = newRepository(
+            sessions = listOf(mainDto(), sideChatDto(id = "side-a", updatedAt = 100L)),
+        )
+        val state = newSideChatState()
+        val manager = newManager(repository, state)
+
+        manager.openOrCreateSideChat(quote = "bounded", quoteTruncated = true).getOrThrow()
+
+        val entry = state.consumePendingQuoteEntry(endpoint, "side-a")
+        assertEquals("bounded", entry?.text)
+        assertTrue(entry?.truncated == true)
     }
 
     @Test

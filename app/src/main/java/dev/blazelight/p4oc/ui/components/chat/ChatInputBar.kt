@@ -52,6 +52,7 @@ import dev.blazelight.p4oc.R
 import dev.blazelight.p4oc.domain.model.Command
 import dev.blazelight.p4oc.ui.components.TuiLoadingIndicator
 import dev.blazelight.p4oc.ui.components.command.rememberResolvedCommandMetadata
+import dev.blazelight.p4oc.ui.screens.chat.MAX_QUOTE_CHARS
 import dev.blazelight.p4oc.ui.screens.chat.composerHasContent
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.Sizing
@@ -160,6 +161,7 @@ fun ChatInputBar(
     onMicClick: () -> Unit = {},
     onMicLongPress: () -> Unit = {},
     quoteText: String = "",
+    quoteTruncated: Boolean = false,
     onRemoveQuote: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
@@ -301,7 +303,7 @@ fun ChatInputBar(
         ) {
             Column {
                 if (quoteText.isNotBlank()) {
-                    ComposerQuoteCard(quoteText, onRemoveQuote)
+                    ComposerQuoteCard(quoteText, quoteTruncated, onRemoveQuote)
                 }
 
                 if (attachedFiles.isNotEmpty()) {
@@ -527,6 +529,7 @@ fun ChatInputBar(
 @Suppress("FunctionNaming")
 private fun ComposerQuoteCard(
     quoteText: String,
+    quoteTruncated: Boolean,
     onRemoveQuote: () -> Unit,
 ) {
     val theme = LocalOpenCodeTheme.current
@@ -554,6 +557,9 @@ private fun ComposerQuoteCard(
                 maxLines = 1,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             )
+            if (quoteTruncated) {
+                QuoteTruncationLabel()
+            }
             Text(
                 text = quoteText,
                 color = theme.textMuted,
@@ -577,6 +583,19 @@ private fun ComposerQuoteCard(
             }
         }
     }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun QuoteTruncationLabel() {
+    val theme = LocalOpenCodeTheme.current
+    Text(
+        text = stringResource(R.string.composer_quote_truncated, MAX_QUOTE_CHARS),
+        color = theme.warning,
+        maxLines = 1,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+        modifier = Modifier.testTag("composer_quote_truncated"),
+    )
 }
 
 enum class VoiceButtonState { Hidden, Idle, Preparing, Listening }

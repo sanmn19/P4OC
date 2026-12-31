@@ -68,6 +68,7 @@ fun SelectableQuoteText(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    softWrap: Boolean = true,
 ) {
     val actions = LocalQuoteSelectionActions.current
     if (actions == null) {
@@ -78,6 +79,7 @@ fun SelectableQuoteText(
             modifier = modifier,
             maxLines = maxLines,
             overflow = overflow,
+            softWrap = softWrap,
         )
         return
     }
@@ -109,6 +111,7 @@ fun SelectableQuoteText(
             color = color,
             maxLines = maxLines,
             overflow = overflow,
+            softWrap = softWrap,
         )
     }
 }

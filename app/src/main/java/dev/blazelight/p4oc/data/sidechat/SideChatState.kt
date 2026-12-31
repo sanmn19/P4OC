@@ -27,8 +27,10 @@ class SideChatState(
     val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
 
     private val mainIdsBySideChat = ConcurrentHashMap<String, String>()
-    private val pendingQuotes = ConcurrentHashMap<String, String>()
+    private val pendingQuotes = ConcurrentHashMap<String, PendingQuote>()
+    private val pendingInputFocus = ConcurrentHashMap.newKeySet<String>()
     private val _active = MutableStateFlow<Map<String, String>>(emptyMap())
+    val active: StateFlow<Map<String, String>> = _active.asStateFlow()
 
     // Keys with a local hide/open decision not yet confirmed by persisted state.
     private val pendingHidden = ConcurrentHashMap<String, Boolean>()
@@ -124,12 +126,33 @@ class SideChatState(
     fun activeFor(endpointKey: String, mainSessionId: String): String? =
         _active.value[sideChatStateKey(endpointKey, mainSessionId)]
 
-    fun putPendingQuote(endpointKey: String, sideChatId: String, quote: String) {
-        pendingQuotes[sideChatStateKey(endpointKey, sideChatId)] = quote
+    fun putPendingQuote(
+        endpointKey: String,
+        sideChatId: String,
+        quote: String,
+        truncated: Boolean = false,
+    ) {
+        pendingQuotes[sideChatStateKey(endpointKey, sideChatId)] = PendingQuote(quote, truncated)
     }
 
-    fun consumePendingQuote(endpointKey: String, sideChatId: String): String? =
+    fun consumePendingQuoteEntry(endpointKey: String, sideChatId: String): PendingQuote? =
         pendingQuotes.remove(sideChatStateKey(endpointKey, sideChatId))
+
+    fun consumePendingQuote(endpointKey: String, sideChatId: String): String? =
+        consumePendingQuoteEntry(endpointKey, sideChatId)?.text
+
+    /** Marks a chat session as needing composer focus the next time its tab becomes active. */
+    fun requestPendingInputFocus(endpointKey: String, sessionId: String) {
+        pendingInputFocus.add(sideChatStateKey(endpointKey, sessionId))
+    }
+
+    fun consumePendingInputFocus(endpointKey: String, sessionId: String): Boolean =
+        pendingInputFocus.remove(sideChatStateKey(endpointKey, sessionId))
+
+    data class PendingQuote(
+        val text: String,
+        val truncated: Boolean = false,
+    )
 
     private data class HiddenUpdate(
         val endpointKey: String,

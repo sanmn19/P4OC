@@ -82,6 +82,36 @@ class SideChatPinnedUiTest {
     }
 
     @Test
+    fun mainChatStrip_placesActiveRowFirstEvenWhenOlder() {
+        val chats = listOf(
+            sideChatInfo("newer-inactive", updatedAt = 20L),
+            sideChatInfo("older-active", updatedAt = 10L, isActive = true),
+        )
+        composeRule.setContent {
+            PocketCodeTheme {
+                SideChatStrip(
+                    sideChats = chats,
+                    onOpen = {},
+                    onClose = {},
+                    onMore = {},
+                )
+            }
+        }
+
+        val activeTop = composeRule.onNodeWithTag("side_chat_row_older-active")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .top
+        val inactiveTop = composeRule.onNodeWithTag("side_chat_row_newer-inactive")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .top
+        assertTrue("active row should be above inactive row", activeTop < inactiveTop)
+    }
+
+    @Test
     fun sideChatStrip_rowShowsStatusLabelTitleLastLine_andInvokesOpenAndClose() {
         val chat = sideChatInfo(
             "s1",
@@ -385,6 +415,7 @@ class SideChatPinnedUiTest {
         status: SessionStatus? = null,
         lastLine: String? = null,
         isOpen: Boolean = true,
+        isActive: Boolean = false,
     ) = SideChatInfo(
         sessionId = id,
         mainSessionId = "ses_main",
@@ -393,6 +424,7 @@ class SideChatPinnedUiTest {
         status = status,
         lastLine = lastLine,
         isOpen = isOpen,
+        isActive = isActive,
     )
 
     private fun session(

@@ -189,7 +189,10 @@ class ChatViewModelSideChatTest {
         val repository = newRepository(listOf(mainDto()))
         coEvery { api.createSession("/test", null, any()) } returns sideChatDto("side-new")
         val sent = slot<SendMessageRequest>()
-        coEvery { api.sendMessageAsync("side-new", capture(sent), "/test", null) } returns Unit
+        val sendGate = CompletableDeferred<Unit>()
+        coEvery { api.sendMessageAsync("side-new", capture(sent), "/test", null) } coAnswers {
+            sendGate.await()
+        }
         coEvery { api.getMessages("side-new", 1, null, "/test", null) } returns
             listOf(messageWrapper("m1", "side-new"))
         val titleRequest = slot<UpdateSessionRequest>()
@@ -202,6 +205,8 @@ class ChatViewModelSideChatTest {
         assertTrue(vm.sendMessage())
         runCurrent()
         vm.updateInput("")
+        assertTrue(requests.isEmpty())
+        sendGate.complete(Unit)
         advanceUntilIdle()
 
         assertEquals(listOf("side-new"), requests)
@@ -336,7 +341,7 @@ class ChatViewModelSideChatTest {
     }
 
     @Test
-    fun btw_sendFailure_showsReadableErrorAndRestoresDraft() = runTest {
+    fun btw_sendFailure_staysOnMain_showsReadableErrorAndRestoresDraft_withoutPhantomSideChat() = runTest {
         val repository = newRepository(listOf(mainDto()))
         coEvery { api.createSession("/test", null, any()) } returns sideChatDto("side-new")
         coEvery { api.sendMessageAsync("side-new", any(), "/test", null) } throws
@@ -351,10 +356,36 @@ class ChatViewModelSideChatTest {
         vm.updateInput("")
         advanceUntilIdle()
 
-        assertEquals(listOf("side-new"), requests)
+        assertTrue(requests.isEmpty())
         assertEquals(draft, vm.uiState.value.inputText)
         assertFalse(vm.uiState.value.isSending)
         assertEquals("Could not send the side chat message. Try again.", vm.uiState.value.error)
+        assertTrue(sideChatState.isHidden(endpoint, "side-new"))
+        val created = vm.sideChats.value.firstOrNull { it.sessionId == "side-new" }
+        assertTrue(created != null && !created.isOpen)
+        assertTrue(pinnedSideChats(vm.sideChats.value).first.isEmpty())
+    }
+
+    @Test
+    fun btw_sendFailure_existingOpenSideChat_staysOpenAndDoesNotNavigate() = runTest {
+        val repository = newRepository(listOf(mainDto(), sideChatDto("side-open", updatedAt = 100L)))
+        coEvery { api.sendMessageAsync("side-open", any(), "/test", null) } throws
+            IOException("raw protocol failure")
+        val vm = createViewModel(repository = repository)
+        val requests = collectOpenRequests(vm)
+        val draft = "/btw failed existing"
+        vm.updateInput(draft)
+
+        assertTrue(vm.sendMessage())
+        runCurrent()
+        vm.updateInput("")
+        advanceUntilIdle()
+
+        assertTrue(requests.isEmpty())
+        assertEquals(draft, vm.uiState.value.inputText)
+        assertEquals("Could not send the side chat message. Try again.", vm.uiState.value.error)
+        assertFalse(sideChatState.isHidden(endpoint, "side-open"))
+        assertTrue(vm.sideChats.value.first { it.sessionId == "side-open" }.isOpen)
     }
 
     // ── Quote actions ───────────────────────────────────────────────────────
@@ -389,6 +420,23 @@ class ChatViewModelSideChatTest {
     }
 
     @Test
+    fun quoteInSideChat_oversizedSelection_pendingQuoteCarriesTruncationFlag() = runTest {
+        val repository = newRepository(listOf(mainDto()))
+        coEvery { api.createSession("/test", null, any()) } returns sideChatDto("side-new")
+        val vm = createViewModel(repository = repository)
+        val requests = collectOpenRequests(vm)
+        val overlong = "x".repeat(MAX_QUOTE_CHARS + 120)
+
+        vm.quoteInSideChat(overlong)
+        advanceUntilIdle()
+
+        assertEquals(listOf("side-new"), requests)
+        val entry = sideChatState.consumePendingQuoteEntry(endpoint, "side-new")
+        assertEquals(MAX_QUOTE_CHARS, entry?.text?.length)
+        assertTrue(entry?.truncated == true)
+    }
+
+    @Test
     fun quoteInSideChat_fromSideChat_setsOwnQuoteWithoutCreatingOrOpeningAnother() = runTest {
         val repository = newRepository(listOf(mainDto(), sideChatDto("side-a")))
         val vm = createViewModel(sessionId = "side-a", repository = repository)
@@ -419,6 +467,7 @@ class ChatViewModelSideChatTest {
         assertTrue(sideChatState.isSideChat(endpoint, "side-a"))
         assertFalse(sideChatState.isHidden(endpoint, "side-a"))
         assertEquals(MAIN_ID, sideChatState.mainIdFor(endpoint, "side-a"))
+        assertEquals("side-a", sideChatState.activeFor(endpoint, MAIN_ID))
         assertEquals(MAIN_ID, vm.mainChat.value?.sessionId)
     }
 
@@ -521,6 +570,44 @@ class ChatViewModelSideChatTest {
         assertEquals("late quote", vm.uiState.value.quoteText)
         assertTrue(vm.uiState.value.composerFocusRequestId > focusBefore)
         assertNull(sideChatState.consumePendingQuote(endpoint, "side-a"))
+    }
+
+    @Test
+    fun pendingQuoteForSideChat_truncated_restoresTruncationIndicatorAndFocus() = runTest {
+        val repository = newRepository(listOf(mainDto(), sideChatDto("side-a")))
+        val state = newSideChatState()
+        state.putPendingQuote(endpoint, "side-a", "bounded", truncated = true)
+
+        val vm = createViewModel(sessionId = "side-a", repository = repository, sideChatState = state)
+
+        assertEquals("bounded", vm.uiState.value.quoteText)
+        assertTrue(vm.uiState.value.quoteTruncated)
+        assertTrue(vm.uiState.value.composerFocusRequestId > 0)
+    }
+
+    @Test
+    fun pendingFocusForSideChat_isConsumedWhenExistingTabBecomesActive() = runTest {
+        val repository = newRepository(listOf(mainDto(), sideChatDto("side-a")))
+        val vm = createViewModel(sessionId = "side-a", repository = repository)
+        val focusBefore = vm.uiState.value.composerFocusRequestId
+        sideChatState.requestPendingInputFocus(endpoint, "side-a")
+
+        vm.markAsRead()
+
+        assertEquals(focusBefore + 1, vm.uiState.value.composerFocusRequestId)
+        assertFalse(sideChatState.consumePendingInputFocus(endpoint, "side-a"))
+    }
+
+    @Test
+    fun pendingFocusForRecreatedSideChatTab_isConsumedOnInit() = runTest {
+        val repository = newRepository(listOf(mainDto(), sideChatDto("side-a")))
+        val state = newSideChatState()
+        state.requestPendingInputFocus(endpoint, "side-a")
+
+        val vm = createViewModel(sessionId = "side-a", repository = repository, sideChatState = state)
+
+        assertTrue(vm.uiState.value.composerFocusRequestId > 0)
+        assertFalse(state.consumePendingInputFocus(endpoint, "side-a"))
     }
 
     @Test

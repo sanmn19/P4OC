@@ -351,6 +351,7 @@ class ChatViewModel constructor(
         ChatUiState(
             inputText = restoredInputText(),
             quoteText = restoredQuoteText(),
+            quoteTruncated = restoredQuoteTruncated(),
         )
     )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -655,6 +656,7 @@ class ChatViewModel constructor(
         private const val HTTP_CONFLICT = 409
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
         private const val KEY_QUOTE_TEXT = "chat_quote_text"
+        private const val KEY_QUOTE_TRUNCATED = "chat_quote_truncated"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SERVER_NAME_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
@@ -713,6 +715,9 @@ class ChatViewModel constructor(
     private fun restoredQuoteText(): String =
         normalizeQuoteSelection(savedStateHandle.get<String>(KEY_QUOTE_TEXT).orEmpty())
 
+    private fun restoredQuoteTruncated(): Boolean =
+        savedStateHandle.get<Boolean>(KEY_QUOTE_TRUNCATED) == true && restoredQuoteText().isNotEmpty()
+
     private fun restoredAttachedFiles(): List<SelectedFile> {
         val jsonString = savedStateHandle.get<String>(KEY_ATTACHED_FILES) ?: return emptyList()
         return try {
@@ -744,6 +749,14 @@ class ChatViewModel constructor(
         }
     }
 
+    private fun persistQuoteTruncated(truncated: Boolean) {
+        if (truncated) {
+            savedStateHandle[KEY_QUOTE_TRUNCATED] = true
+        } else {
+            savedStateHandle.remove<Boolean>(KEY_QUOTE_TRUNCATED)
+        }
+    }
+
     private fun persistAttachedFiles(files: List<SelectedFile>) {
         if (files.isEmpty()) {
             savedStateHandle.remove<String>(KEY_ATTACHED_FILES)
@@ -765,6 +778,7 @@ class ChatViewModel constructor(
 
     init {
         consumePendingSideChatQuote()
+        consumePendingSideChatFocus()
         val restoredFiles = restoredAttachedFiles()
         if (restoredFiles.isNotEmpty()) filePickerManager.restoreAttachedFiles(restoredFiles)
         if (restoredFiles.isNotEmpty()) validateRestoredAttachments()
@@ -799,6 +813,7 @@ class ChatViewModel constructor(
         _hasUnreadResponse.value = false
         _hasUnreadAgentMessage.value = false
         consumePendingSideChatQuote()
+        consumePendingSideChatFocus()
         refreshPendingForms()
         refreshBackgroundProcesses()
     }
@@ -830,14 +845,21 @@ class ChatViewModel constructor(
     }
 
     fun setQuote(text: String) {
+        applyQuote(text)
+    }
+
+    private fun applyQuote(text: String, truncatedInput: Boolean? = null) {
         val normalized = normalizeQuoteSelection(text)
+        val truncated = (truncatedInput == true || isQuoteTruncated(text)) && normalized.isNotEmpty()
         persistQuoteText(normalized)
-        _uiState.update { it.copy(quoteText = normalized) }
+        persistQuoteTruncated(truncated)
+        _uiState.update { it.copy(quoteText = normalized, quoteTruncated = truncated) }
     }
 
     fun removeQuote() {
         persistQuoteText("")
-        _uiState.update { it.copy(quoteText = "") }
+        persistQuoteTruncated(false)
+        _uiState.update { it.copy(quoteText = "", quoteTruncated = false) }
     }
 
     fun quoteInCurrentChat(text: String) {
@@ -853,8 +875,9 @@ class ChatViewModel constructor(
         }
         val quote = normalizeQuoteSelection(text)
         if (quote.isEmpty()) return
+        val truncated = isQuoteTruncated(text)
         viewModelScope.launch {
-            val target = sideChatManager.openOrCreateSideChat(quote).getOrNull()
+            val target = sideChatManager.openOrCreateSideChat(quote, quoteTruncated = truncated).getOrNull()
             if (target != null) {
                 _openSideChatRequests.emit(target.sessionId)
             } else {
@@ -881,13 +904,21 @@ class ChatViewModel constructor(
     }
 
     private fun consumePendingSideChatQuote() {
-        val pendingQuote = sideChatState.consumePendingQuote(
+        val pendingQuote = sideChatState.consumePendingQuoteEntry(
             workspaceClient.workspace.server.endpointKey,
             sessionId,
         ) ?: return
-        if (pendingQuote.isBlank()) return
-        setQuote(pendingQuote)
+        if (pendingQuote.text.isBlank()) return
+        applyQuote(pendingQuote.text, pendingQuote.truncated)
         requestComposerFocus()
+    }
+
+    private fun consumePendingSideChatFocus() {
+        val focusRequested = sideChatState.consumePendingInputFocus(
+            workspaceClient.workspace.server.endpointKey,
+            sessionId,
+        )
+        if (focusRequested) requestComposerFocus()
     }
 
     private fun registerLoadedSessionIfNeeded(session: Session?) {
@@ -1835,10 +1866,10 @@ class ChatViewModel constructor(
                     if (finished) failComposerSubmission(submission)
                     return@launch
                 }
-                _openSideChatRequests.emit(target.sessionId)
                 if (arguments.isNotBlank()) {
                     val sendResult = sideChatManager.sendToSideChat(target.sessionId, arguments)
                     if (sendResult.isFailure) {
+                        if (target.created) sideChatManager.closeSideChat(target.sessionId)
                         val finished = finishCommandDispatch(dispatchOwner) {
                             it.copy(isSending = false, error = SIDE_CHAT_SEND_FAILED_ERROR)
                         }
@@ -1846,6 +1877,7 @@ class ChatViewModel constructor(
                         return@launch
                     }
                 }
+                _openSideChatRequests.emit(target.sessionId)
                 val finished = finishCommandDispatch(dispatchOwner) {
                     it.copy(isSending = false)
                 }
@@ -2426,6 +2458,7 @@ data class ChatUiState(
     val session: Session? = null,
     val inputText: String = "",
     val quoteText: String = "",
+    val quoteTruncated: Boolean = false,
     val inputSyncGeneration: Long = 0,
     /** Increments whenever a quote action asks the composer to take focus. */
     val composerFocusRequestId: Long = 0,

@@ -57,6 +57,7 @@ data class SideChatInfo(
     val status: SessionStatus?,
     val lastLine: String?,
     val isOpen: Boolean,
+    val isActive: Boolean = false,
 )
 
 data class SideChatTarget(
@@ -145,23 +146,32 @@ class SideChatManager(
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    private data class SideChatsInput(
+        val snapshot: Snapshot,
+        val hidden: Set<String>,
+        val active: Map<String, String>,
+        val mainId: String?,
+    )
+
     val sideChats: StateFlow<List<SideChatInfo>> = combine(
         sessionRepository.state,
         sideChatState.hidden,
+        sideChatState.active,
         _mainRoot,
-    ) { repoState, hidden, root ->
-        Triple(repoState.snapshot, hidden, root?.id)
-    }.flatMapLatest { (snapshot, hidden, mainId) ->
-        if (mainId == null) {
+    ) { repoState, hidden, active, root ->
+        SideChatsInput(repoState.snapshot, hidden, active, root?.id)
+    }.flatMapLatest { input ->
+        if (input.mainId == null) {
             flowOf(emptyList())
         } else {
-            sideChatInfos(snapshot, hidden, mainId)
+            sideChatInfos(input.snapshot, input.hidden, input.active, input.mainId)
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private fun sideChatInfos(
         snapshot: Snapshot,
         hidden: Set<String>,
+        active: Map<String, String>,
         mainId: String,
     ): Flow<List<SideChatInfo>> {
         val children = snapshot.sessions.values
@@ -169,6 +179,7 @@ class SideChatManager(
             .filter { it.parentID == mainId && it.isSidechat }
             .sortedByDescending { it.updatedAt }
         if (children.isEmpty()) return flowOf(emptyList())
+        val activeId = active[sideChatStateKey(endpointKey, mainId)]
         val messageFlows = children.map { child -> sessionRepository.messages(SessionId(child.id)) }
         return combine(messageFlows) { lists ->
             children.mapIndexed { index, child ->
@@ -180,6 +191,7 @@ class SideChatManager(
                     status = snapshot.statuses[child.id],
                     lastLine = lastAssistantLine(lists[index]),
                     isOpen = sideChatStateKey(endpointKey, child.id) !in hidden,
+                    isActive = child.id == activeId,
                 )
             }
         }
@@ -192,6 +204,7 @@ class SideChatManager(
         val mainId = rootIdFor(parentId)
         sideChatState.register(endpointKey, session.id, mainId)
         sideChatState.open(endpointKey, session.id)
+        sideChatState.markActive(endpointKey, mainId, session.id)
         if (session.id == sessionId) {
             scope.launch {
                 _mainRoot.value = resolveMainRoot(sessionRepository.state.value.snapshot)
@@ -199,10 +212,13 @@ class SideChatManager(
         }
     }
 
-    suspend fun openOrCreateSideChat(quote: String? = null): Result<SideChatTarget> =
+    suspend fun openOrCreateSideChat(
+        quote: String? = null,
+        quoteTruncated: Boolean = false,
+    ): Result<SideChatTarget> =
         creationMutex.withLock {
             try {
-                Result.success(openOrCreateLocked(quote))
+                Result.success(openOrCreateLocked(quote, quoteTruncated))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -211,7 +227,7 @@ class SideChatManager(
             }
         }
 
-    private suspend fun openOrCreateLocked(quote: String?): SideChatTarget {
+    private suspend fun openOrCreateLocked(quote: String?, quoteTruncated: Boolean): SideChatTarget {
         val snapshot = sessionRepository.state.value.snapshot
         val current = snapshot.sessions[sessionId]?.session
             ?: knownSessions[sessionId]
@@ -225,7 +241,7 @@ class SideChatManager(
         if (isCurrentSideChat) {
             sideChatState.register(endpointKey, current.id, main.id)
             sideChatState.open(endpointKey, current.id)
-            quote?.let { sideChatState.putPendingQuote(endpointKey, current.id, it) }
+            quote?.let { sideChatState.putPendingQuote(endpointKey, current.id, it, quoteTruncated) }
             sideChatState.markActive(endpointKey, main.id, current.id)
             return SideChatTarget(sessionId = current.id, mainSessionId = main.id, created = false)
         }
@@ -240,14 +256,18 @@ class SideChatManager(
             .filterNot { sideChatState.isHidden(endpointKey, it.id) }
             .maxByOrNull { it.updatedAt }
         if (selected != null) {
-            quote?.let { sideChatState.putPendingQuote(endpointKey, selected.id, it) }
+            quote?.let { sideChatState.putPendingQuote(endpointKey, selected.id, it, quoteTruncated) }
             sideChatState.markActive(endpointKey, main.id, selected.id)
             return SideChatTarget(sessionId = selected.id, mainSessionId = main.id, created = false)
         }
-        return createSideChat(main, quote)
+        return createSideChat(main, quote, quoteTruncated)
     }
 
-    private suspend fun createSideChat(main: Session, quote: String?): SideChatTarget {
+    private suspend fun createSideChat(
+        main: Session,
+        quote: String?,
+        quoteTruncated: Boolean,
+    ): SideChatTarget {
         val parentDto = fetchSessionDto(main.id)
         val selection = effectiveSelection(currentSelection(), parentDto)
         val metadata = JsonObject(
@@ -274,7 +294,7 @@ class SideChatManager(
         persistSelectionForNewSession(newId, selection)
         sideChatState.register(endpointKey, newId, main.id)
         sideChatState.open(endpointKey, newId)
-        quote?.let { sideChatState.putPendingQuote(endpointKey, newId, it) }
+        quote?.let { sideChatState.putPendingQuote(endpointKey, newId, it, quoteTruncated) }
         sideChatState.markActive(endpointKey, main.id, newId)
         return SideChatTarget(sessionId = newId, mainSessionId = main.id, created = true)
     }
