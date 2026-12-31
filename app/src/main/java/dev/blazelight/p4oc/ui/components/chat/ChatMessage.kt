@@ -3,11 +3,8 @@
 package dev.blazelight.p4oc.ui.components.chat
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,18 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -148,7 +140,6 @@ fun AssistantMessages(
 
 @Suppress("FunctionNaming")
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun UserMessage(
     messageWithParts: MessageWithParts,
     onRevert: (() -> Unit)? = null,
@@ -156,8 +147,6 @@ private fun UserMessage(
     onForceSend: (() -> Unit)? = null,
 ) {
     val theme = LocalOpenCodeTheme.current
-    val clipboardManager = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     var revertActionWidthPx by remember { mutableIntStateOf(0) }
 
@@ -174,23 +163,6 @@ private fun UserMessage(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(theme.backgroundPanel)
-                .then(
-                    if (text.isNotBlank()) {
-                        // detectTapGestures(onLongPress) instead of combinedClickable: a parent
-                        // clickable consumed plain taps, which made LinkAnnotation links (bare
-                        // URLs and markdown) inside the message dead to taps.
-                        Modifier.pointerInput(text) {
-                            detectTapGestures(
-                                onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    clipboardManager.setText(AnnotatedString(text))
-                                },
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
                 .padding(horizontal = Spacing.mdLg, vertical = Spacing.md)
         ) {
             val revertEndInset = if (onRevert != null) {
@@ -640,38 +612,18 @@ private fun QueuedMessageFooter(onForceSend: (() -> Unit)?) {
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
+@Suppress("FunctionNaming")
 private fun TextPart(part: Part.Text) {
-    val clipboardManager = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            // Long-press copy without consuming plain taps, so LinkAnnotation links inside the
-            // markdown open the default browser handler instead of hitting an empty onClick.
-            .pointerInput(part.text) {
-                detectTapGestures(
-                    onLongPress = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        clipboardManager.setText(AnnotatedString(part.text))
-                    },
-                )
-            }
-    ) {
-        StreamingMarkdown(
-            text = part.text,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
+    StreamingMarkdown(
+        text = part.text,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
+@Suppress("FunctionNaming", "LongMethod")
 private fun ReasoningPart(part: Part.Reasoning) {
     val theme = LocalOpenCodeTheme.current
-    val clipboardManager = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
     var expanded by rememberSaveable(part.id) { mutableStateOf(false) }
 
     val isThinking = part.time?.end == null
@@ -730,15 +682,7 @@ private fun ReasoningPart(part: Part.Reasoning) {
                     color = theme.border
                 )
                 Box(
-                    modifier = Modifier.combinedClickable(
-                        onClick = { expanded = !expanded },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            clipboardManager.setText(AnnotatedString(part.text))
-                        },
-                        onLongClickLabel = "Copy reasoning",
-                        role = Role.Button
-                    )
+                    modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }
                 ) {
                     TertiaryStreamingMarkdown(
                         text = part.text,

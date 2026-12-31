@@ -120,6 +120,7 @@ internal fun filesViewModelKey(
  * but can be a filled route like "terminal/abc123" or "files" for dedicated tabs.
  */
 @Composable
+@Suppress("CyclomaticComplexMethod", "FunctionNaming", "LongMethod", "LongParameterList")
 fun TabNavHost(
     navController: NavHostController,
     tabManager: TabManager,
@@ -128,6 +129,7 @@ fun TabNavHost(
     onNewFilesTab: () -> Unit = {},
     onNewTerminalTab: () -> Unit = {},
     onCloseTab: () -> Unit = {},
+    onCloseSideChatTab: (String) -> Unit = {},
     isActiveTab: Boolean = true,
     startRoute: String = Screen.Sessions.route,
     workspaceOwner: WorkspaceRepositoryOwner,
@@ -537,9 +539,25 @@ fun TabNavHost(
                     onProviderAuthRequired = {
                         navController.navigate(Screen.ProviderConfig.route)
                     },
-                    onSessionLoaded = { sessionId, sessionTitle ->
+                    onOpenSideChat = { id ->
+                        tabManager.focusOrOpenSessionTab(
+                            serverRef = serverRef,
+                            workspaceKey = workspaceOwner.workspace.key,
+                            sessionId = id,
+                            focusInput = true,
+                        )
+                    },
+                    onOpenMainChat = { mainId ->
+                        tabManager.focusOrOpenSessionTab(
+                            serverRef = serverRef,
+                            workspaceKey = workspaceOwner.workspace.key,
+                            sessionId = mainId,
+                        )
+                    },
+                    onCloseSideChatTab = onCloseSideChatTab,
+                    onSessionLoaded = { sessionId, sessionTitle, isSidechat, _ ->
                         // Update tab's session binding
-                        tabManager.updateTabSession(tabId, sessionId, sessionTitle)
+                        tabManager.updateTabSession(tabId, sessionId, sessionTitle, isSidechat)
                     },
                     onConnectionStateChanged = onConnectionStateChanged,
                     isActiveTab = isActiveTab,

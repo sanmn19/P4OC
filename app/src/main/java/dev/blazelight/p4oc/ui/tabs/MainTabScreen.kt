@@ -1671,6 +1671,13 @@ private fun mainTabTabNavHostContent(
         serverRef = serverRef,
         onDisconnect = params.onDisconnect,
         onCloseTab = { params.closeTab(tab.id) },
+        onCloseSideChatTab = { sideChatId ->
+            // Closing a pinned side chat also closes its tab through the owner-cleanup path; the
+            // side chat stays hidden on the server and the main chat tab remains focused.
+            params.tabs
+                .filter { it.sessionId == sideChatId }
+                .forEach { sideChatTab -> params.closeTab(sideChatTab.id) }
+        },
         startRoute = tab.startRoute,
         workspaceOwner = workspaceOwner,
         onNewFilesTab = {

@@ -63,8 +63,10 @@ import dev.blazelight.p4oc.ui.components.chat.ChatJumpNavigationButtons
 import dev.blazelight.p4oc.ui.components.chat.FilePickerDialog
 import dev.blazelight.p4oc.ui.components.chat.InlinePermissionPrompt
 import dev.blazelight.p4oc.ui.components.chat.LocalChatMediaLoader
+import dev.blazelight.p4oc.ui.components.chat.LocalQuoteSelectionActions
 import dev.blazelight.p4oc.ui.components.chat.ModelAgentSelectorBar
 import dev.blazelight.p4oc.ui.components.chat.PhoneAttachmentSheet
+import dev.blazelight.p4oc.ui.components.chat.QuoteSelectionActions
 import dev.blazelight.p4oc.ui.components.command.CommandPalette
 import dev.blazelight.p4oc.ui.components.command.rememberResolvedCommandMetadata
 import dev.blazelight.p4oc.ui.components.question.InlineQuestionCard
@@ -175,7 +177,7 @@ fun ChatScreen(
     onViewSessionDiff: ((String) -> Unit)? = null,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
-    onSessionLoaded: ((sessionId: String, sessionTitle: String) -> Unit)? = null,
+    onSessionLoaded: ((sessionId: String, sessionTitle: String, isSidechat: Boolean, mainId: String?) -> Unit)? = null,
     onConnectionStateChanged: ((SessionConnectionState?) -> Unit)? = null,
     onOpenSideChat: ((String) -> Unit)? = null,
     onOpenMainChat: ((String) -> Unit)? = null,
@@ -432,9 +434,14 @@ fun ChatScreen(
     }
 
     // Notify parent when session is loaded
-    LaunchedEffect(uiState.session) {
+    LaunchedEffect(uiState.session, mainChat) {
         uiState.session?.let { session ->
-            onSessionLoaded?.invoke(session.id, session.title)
+            val mainId = if (session.isSidechat) {
+                mainChat?.sessionId ?: session.parentID
+            } else {
+                session.id
+            }
+            onSessionLoaded?.invoke(session.id, session.title, session.isSidechat, mainId)
         }
     }
 
@@ -515,6 +522,12 @@ fun ChatScreen(
     val promptHistory = remember(messages) { messages.toPromptHistory() }
     val coroutineScope = rememberCoroutineScope()
     var composerFocused by remember { mutableStateOf(false) }
+    val quoteSelectionActions = remember(viewModel) {
+        QuoteSelectionActions(
+            onQuote = viewModel::quoteInCurrentChat,
+            onQuoteInSideChat = viewModel::quoteInSideChat,
+        )
+    }
 
     // Derived state: true when the list cannot advance toward the tail. Keyed on listState so a
     // session's async null->id load (which recreates listState) cannot leave this observing a
@@ -951,132 +964,137 @@ fun ChatScreen(
                 if (!hasContent && !uiState.isLoading) {
                     EmptyChatView(modifier = Modifier.align(Alignment.Center))
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().testTag("message_list"),
-                        contentPadding = PaddingValues(vertical = Spacing.xxs, horizontal = Spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
+                    CompositionLocalProvider(
+                        LocalQuoteSelectionActions provides quoteSelectionActions,
                     ) {
-                        if (uiState.hasOlderMessages) {
-                            item(key = "load_older_messages") {
-                                TextButton(
-                                    onClick = viewModel::loadOlderMessages,
-                                    enabled = !uiState.isLoadingOlderMessages,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    if (uiState.isLoadingOlderMessages) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(Sizing.iconSm),
-                                            strokeWidth = Spacing.hairline,
-                                        )
-                                        Spacer(Modifier.width(Spacing.xs))
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().testTag("message_list"),
+                            contentPadding = PaddingValues(vertical = Spacing.xxs, horizontal = Spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
+                        ) {
+                            if (uiState.hasOlderMessages) {
+                                item(key = "load_older_messages") {
+                                    TextButton(
+                                        onClick = viewModel::loadOlderMessages,
+                                        enabled = !uiState.isLoadingOlderMessages,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (uiState.isLoadingOlderMessages) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(Sizing.iconSm),
+                                                strokeWidth = Spacing.hairline,
+                                            )
+                                            Spacer(Modifier.width(Spacing.xs))
+                                        }
+                                        Text(stringResource(R.string.chat_load_older_messages))
                                     }
-                                    Text(stringResource(R.string.chat_load_older_messages))
                                 }
                             }
-                        }
-                        // All messages - stable keys ensure only changed items recompose
-                        itemsIndexed(
-                            items = messageBlocks,
-                            key = { _, block ->
-                                when (block) {
-                                    is MessageBlock.UserBlock -> block.message.message.id
-                                    is MessageBlock.AssistantBlock -> block.messages.first().message.id
+                            // All messages - stable keys ensure only changed items recompose
+                            itemsIndexed(
+                                items = messageBlocks,
+                                key = { _, block ->
+                                    when (block) {
+                                        is MessageBlock.UserBlock -> block.message.message.id
+                                        is MessageBlock.AssistantBlock -> block.messages.first().message.id
+                                    }
+                                }
+                            ) { index, block ->
+                                val isCurrentMatch = scrollRestorationState.showSearch &&
+                                    scrollRestorationState.searchQuery.isNotBlank() &&
+                                    searchMatches
+                                        .getOrNull(scrollRestorationState.currentMatchIndex)
+                                        ?.blockIndex == index
+                                val highlight = if (isCurrentMatch) {
+                                    Modifier.background(LocalOpenCodeTheme.current.accent.copy(alpha = 0.08f))
+                                } else {
+                                    Modifier
+                                }
+                                Box(modifier = highlight) {
+                                    CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
+                                        MessageBlockView(
+                                            block = block,
+                                            onTextAnchor = { partId, offset ->
+                                                if (textOffsets[partId] != offset) textOffsets[partId] = offset
+                                            },
+                                            onToolApprove = { viewModel.respondToPermission(it, "once") },
+                                            onToolDeny = { viewModel.respondToPermission(it, "reject") },
+                                            onToolAlways = { viewModel.respondToPermission(it, "always") },
+                                            onOpenSubSession = onOpenSubSession,
+                                            onProviderAuthRequired = onProviderAuthRequired,
+                                            onCompact = viewModel::compactChat,
+                                            defaultToolWidgetState = defaultToolWidgetState,
+                                            pendingPermissionsByCallId = pendingPermissionsByCallId,
+                                            onRevert = { messageId -> showRevertDialog = messageId },
+                                            onForceSendQueued = { messageId -> viewModel.forceSendQueued(messageId) },
+                                        )
+                                    }
                                 }
                             }
-                        ) { index, block ->
-                            val isCurrentMatch = scrollRestorationState.showSearch &&
-                                scrollRestorationState.searchQuery.isNotBlank() &&
-                                searchMatches.getOrNull(scrollRestorationState.currentMatchIndex)?.blockIndex == index
-                            val highlight = if (isCurrentMatch) {
-                                Modifier.background(LocalOpenCodeTheme.current.accent.copy(alpha = 0.08f))
-                            } else {
-                                Modifier
+
+                            itemsIndexed(
+                                items = sessionPendingPermissions,
+                                key = { _, permission -> "pending_permission_${permission.id}" },
+                            ) { _, permission ->
+                                InlinePermissionPrompt(
+                                    permission = permission,
+                                    onAllow = { viewModel.respondToPermission(permission.id, "once") },
+                                    onAlways = { viewModel.respondToPermission(permission.id, "always") },
+                                    onReject = { viewModel.respondToPermission(permission.id, "reject") },
+                                    modifier = Modifier.padding(vertical = Spacing.xs),
+                                )
                             }
-                            Box(modifier = highlight) {
-                                CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
-                                    MessageBlockView(
-                                        block = block,
-                                        onTextAnchor = { partId, offset ->
-                                            if (textOffsets[partId] != offset) textOffsets[partId] = offset
+                            pendingQuestion?.let { questionRequest ->
+                                item(key = "pending_question_${questionRequest.id}") {
+                                    InlineQuestionCard(
+                                        questionRequestId = questionRequest.id,
+                                        questionData = dev.blazelight.p4oc.domain.model.QuestionData(
+                                            questionRequest.questions
+                                        ),
+                                        onDismiss = { viewModel.dismissQuestion(questionRequest.id) },
+                                        onSubmit = { answers ->
+                                            viewModel.respondToQuestion(questionRequest.id, answers)
                                         },
-                                        onToolApprove = { viewModel.respondToPermission(it, "once") },
-                                        onToolDeny = { viewModel.respondToPermission(it, "reject") },
-                                        onToolAlways = { viewModel.respondToPermission(it, "always") },
-                                        onOpenSubSession = onOpenSubSession,
-                                        onProviderAuthRequired = onProviderAuthRequired,
-                                        onCompact = viewModel::compactChat,
-                                        defaultToolWidgetState = defaultToolWidgetState,
-                                        pendingPermissionsByCallId = pendingPermissionsByCallId,
-                                        onRevert = { messageId -> showRevertDialog = messageId },
-                                        onForceSendQueued = { messageId -> viewModel.forceSendQueued(messageId) },
+                                        modifier = Modifier.padding(vertical = Spacing.xs)
                                     )
                                 }
                             }
-                        }
 
-                        itemsIndexed(
-                            items = sessionPendingPermissions,
-                            key = { _, permission -> "pending_permission_${permission.id}" },
-                        ) { _, permission ->
-                            InlinePermissionPrompt(
-                                permission = permission,
-                                onAllow = { viewModel.respondToPermission(permission.id, "once") },
-                                onAlways = { viewModel.respondToPermission(permission.id, "always") },
-                                onReject = { viewModel.respondToPermission(permission.id, "reject") },
-                                modifier = Modifier.padding(vertical = Spacing.xs),
-                            )
-                        }
-
-                        pendingQuestion?.let { questionRequest ->
-                            item(key = "pending_question_${questionRequest.id}") {
-                                InlineQuestionCard(
-                                    questionRequestId = questionRequest.id,
-                                    questionData = dev.blazelight.p4oc.domain.model.QuestionData(
-                                        questionRequest.questions
-                                    ),
-                                    onDismiss = { viewModel.dismissQuestion(questionRequest.id) },
-                                    onSubmit = { answers ->
-                                        viewModel.respondToQuestion(questionRequest.id, answers)
-                                    },
-                                    modifier = Modifier.padding(vertical = Spacing.xs)
-                                )
+                            if (pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()) {
+                                item(key = "pending_forms_loading") {
+                                    InlineV2FormStatusCard(
+                                        message = stringResource(R.string.v2_form_checking_pending),
+                                        isLoading = true,
+                                        modifier = Modifier.padding(vertical = Spacing.xs),
+                                    )
+                                }
                             }
-                        }
-
-                        if (pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()) {
-                            item(key = "pending_forms_loading") {
-                                InlineV2FormStatusCard(
-                                    message = stringResource(R.string.v2_form_checking_pending),
-                                    isLoading = true,
+                            pendingV2Forms.error?.let { error ->
+                                item(key = "pending_forms_error") {
+                                    InlineV2FormStatusCard(
+                                        message = error,
+                                        isLoading = false,
+                                        onRetry = viewModel::refreshPendingForms,
+                                        modifier = Modifier.padding(vertical = Spacing.xs),
+                                    )
+                                }
+                            }
+                            itemsIndexed(
+                                items = pendingV2Forms.forms,
+                                key = { _, item -> "pending_v2_form_${item.id}" },
+                            ) { _, item ->
+                                InlineV2FormCard(
+                                    form = item.form,
+                                    isLoading = item.isLoading,
+                                    isSubmitting = item.isSubmitting,
+                                    error = item.error,
+                                    onSubmit = { answer -> viewModel.respondToForm(item.id, answer) },
+                                    onReject = { viewModel.rejectPendingForm(item.id) },
+                                    onRetry = { viewModel.retryPendingForm(item.id) },
                                     modifier = Modifier.padding(vertical = Spacing.xs),
                                 )
                             }
-                        }
-                        pendingV2Forms.error?.let { error ->
-                            item(key = "pending_forms_error") {
-                                InlineV2FormStatusCard(
-                                    message = error,
-                                    isLoading = false,
-                                    onRetry = viewModel::refreshPendingForms,
-                                    modifier = Modifier.padding(vertical = Spacing.xs),
-                                )
-                            }
-                        }
-                        itemsIndexed(
-                            items = pendingV2Forms.forms,
-                            key = { _, item -> "pending_v2_form_${item.id}" },
-                        ) { _, item ->
-                            InlineV2FormCard(
-                                form = item.form,
-                                isLoading = item.isLoading,
-                                isSubmitting = item.isSubmitting,
-                                error = item.error,
-                                onSubmit = { answer -> viewModel.respondToForm(item.id, answer) },
-                                onReject = { viewModel.rejectPendingForm(item.id) },
-                                onRetry = { viewModel.retryPendingForm(item.id) },
-                                modifier = Modifier.padding(vertical = Spacing.xs),
-                            )
                         }
                     }
                 }

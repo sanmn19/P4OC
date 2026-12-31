@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,15 +71,13 @@ fun StreamingMarkdown(
     }
     val blocks = remember(text) { parseMarkdownBlocks(text) }
 
-    SelectionContainer {
-        Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            blocks.forEach { block ->
-                key(block.key) {
-                    MarkdownBlockView(block, colors, highlighter)
-                }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        blocks.forEach { block ->
+            key(block.key) {
+                MarkdownBlockView(block, colors, highlighter)
             }
         }
     }
@@ -148,7 +145,7 @@ private fun MarkdownText(
     color: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
 ) {
-    Text(
+    SelectableQuoteText(
         text = text,
         style = style,
         color = color,
@@ -185,7 +182,7 @@ private fun MarkdownList(items: List<MarkdownListItem>, colors: MarkdownRenderCo
                     softWrap = false,
                     modifier = Modifier.width(markerWidth),
                 )
-                Text(
+                SelectableQuoteText(
                     text = inlineMarkdown(item.text, colors),
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                     color = colors.text,
@@ -241,7 +238,7 @@ private fun MarkdownQuote(lines: List<String>, colors: MarkdownRenderColors) {
                 .background(colors.border)
                 .padding(vertical = Spacing.xs)
         )
-        Text(
+        SelectableQuoteText(
             text = inlineMarkdown(lines.joinToString("\n"), colors),
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
             color = colors.muted,
@@ -264,10 +261,10 @@ private fun CodeFenceBlock(
 
     BoundedHorizontalBlock(colors = colors) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(
+            SelectableQuoteText(
                 text = highlighted,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                softWrap = false,
+                color = colors.text,
             )
         }
     }
@@ -288,7 +285,7 @@ private fun MarkdownTableBlock(rows: List<List<String>>, colors: MarkdownRenderC
                 Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                     columnWidths.forEachIndexed { columnIndex, width ->
                         val cell = row.getOrNull(columnIndex).orEmpty()
-                        Text(
+                        SelectableQuoteText(
                             text = inlineMarkdown(cell, colors),
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                             color = colors.text,

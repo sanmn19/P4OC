@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.update
  * Compose/NavController references — those are created inside the
  * HorizontalPager page composition scope.
  */
+@Suppress("TooManyFunctions")
 class TabManager(
     private val sideChatState: SideChatState? = null,
 ) {
@@ -177,6 +178,26 @@ class TabManager(
         it.serverRef?.endpointKey == serverRef.endpointKey &&
             it.workspaceKey == workspaceKey &&
             it.sessionId == sessionId
+    }
+
+    /** Focuses the tab already showing this session in its own workspace, or opens a chat tab for it. */
+    fun focusOrOpenSessionTab(
+        serverRef: ServerRef,
+        workspaceKey: WorkspaceKey,
+        sessionId: String,
+        focusInput: Boolean = false,
+    ): TabInstance {
+        val existing = findSessionTab(serverRef = serverRef, workspaceKey = workspaceKey, sessionId = sessionId)
+        if (existing != null) {
+            focusTab(existing.id)
+            return existing
+        }
+        return createTab(
+            startRoute = Screen.Chat.createRoute(sessionId, focusInput),
+            workspaceKey = workspaceKey,
+            serverRef = serverRef,
+            focus = true,
+        )
     }
 
     /**
