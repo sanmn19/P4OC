@@ -1,5 +1,15 @@
 # Build info
 
+## 0.20.2 (36)
+
+- Date: 2026-12-31 13:22 PST
+- Branch: build/0.20.2
+- Commit: 6bdfb9e
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 1add2ea8aba5e28ad36f916e39b58779a56e1352077aa8bec2ae29a86112b2bf
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.20.2-workspace-autocreate-debug.apk
+- Debug SHA-256: 8d4fb4a5fece17b70197440ca806d6106a69a21a86d1bcf7d142bd9b3de1d762
+
 ## 0.20.1 (35)
 
 - Date: 2026-12-30 17:27 PST
