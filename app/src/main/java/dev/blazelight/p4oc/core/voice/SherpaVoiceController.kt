@@ -113,7 +113,7 @@ class SherpaVoiceController(
                 val engine = recognizer
                 if (engine != null) {
                     val finalText = withLock { engine.text() }
-                    val combined = (committed + " " + finalText).trim()
+                    val combined = VoiceTranscript.join(committed, finalText)
                     if (combined.isNotBlank()) onText(combined)
                     if (send) onText(combined)
                 } else if (send) {
@@ -129,6 +129,7 @@ class SherpaVoiceController(
 
     private suspend fun <T> withLock(block: () -> T): T = lock.withLock { block() }
 
+    @Volatile
     private var committed = ""
     private var lastEmitAt = 0L
 
@@ -166,7 +167,7 @@ class SherpaVoiceController(
             }
             if (partial.isNotBlank() && now - lastEmitAt >= EMIT_INTERVAL_MS) {
                 lastEmitAt = now
-                onText((committed + " " + partial).trim())
+                onText(VoiceTranscript.join(committed, partial))
             }
             // Whisper-style finalisation: an endpoint OR a silence gap after speech closes the
             // utterance, so a missed endpoint never swallows the request.
@@ -181,13 +182,18 @@ class SherpaVoiceController(
                 windowMs = TEXT_STABLE_FINALISE_MS,
             )
             if (endpoint || quiet) {
-                val utterance = (committed + " " + partial).trim()
-                committed = ""
+                val finalized = VoiceTranscript.finalize(committed, partial)
+                committed = finalized.transcript
                 withLock { engine.reset() }
                 val audio = utteranceAudio.takeLast(SAMPLE_RATE * 15).toFloatArray()
                 utteranceAudio.clear()
-                onText(utterance)
-                if (utterance.isNotBlank()) onUtterance(utterance, audio)
+                lastPartial = ""
+                lastTextChangeAt = now
+                lastEmitAt = 0L
+                if (finalized.utterance.isNotBlank()) {
+                    onText(finalized.transcript)
+                    onUtterance(finalized.utterance, audio)
+                }
             }
         }
     }

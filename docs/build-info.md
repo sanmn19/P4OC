@@ -1,5 +1,15 @@
 # Build info
 
+## 0.20.1 (35)
+
+- Date: 2026-12-30 17:27 PST
+- Branch: fix/voice-mode-append-transcript
+- Commit: 9078d34
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: a036ab14390eaecbcac714ed329089e623bbb3c695ae52840541ce3794a23ef5
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.20.1-voice-append-debug.apk
+- Debug SHA-256: 91d87a7ad7a85dbfe4e9d8933e1020ed47895097b7546a714408fde194dd90a5
+
 ## 0.20.0 (34)
 
 - Date: 2026-12-30 16:37 PST

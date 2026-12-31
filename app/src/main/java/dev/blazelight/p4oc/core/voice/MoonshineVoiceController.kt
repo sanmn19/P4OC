@@ -55,8 +55,11 @@ class MoonshineVoiceController(
     private var utteranceSink: (String, FloatArray) -> Unit = { _, _ -> }
     private var lastText = ""
     private var lastEmitted = ""
+    private var lastEmittedLineId: Long? = null
     private var pendingText = ""
+    private var pendingLineId: Long? = null
     private var pendingSamples = FloatArray(0)
+    private val transcript = StreamingLineTranscript()
     private var finaliseJob: Job? = null
     private var active = false
 
@@ -95,8 +98,11 @@ class MoonshineVoiceController(
         active = true
         lastText = ""
         lastEmitted = ""
+        lastEmittedLineId = null
         pendingText = ""
+        pendingLineId = null
         pendingSamples = FloatArray(0)
+        transcript.clear()
         textSink = onText
         utteranceSink = onUtterance
         _state.value = VoiceInputState(VoicePhase.Preparing, message = "Loading Moonshine…")
@@ -165,15 +171,19 @@ class MoonshineVoiceController(
         if (samples.isNotEmpty()) pendingSamples = samples
         if (!line.isComplete) {
             pendingText = text
+            pendingLineId = line.id
             callbackScope.launch {
                 lastText = text
-                textSink(text)
+                textSink(transcript.onPartial(line.id, text))
                 scheduleFinalise()
             }
             return
         }
-        if (text == lastEmitted) return
-        callbackScope.launch { emit(text, samples) }
+        if (line.id == lastEmittedLineId && text == lastEmitted) return
+        callbackScope.launch {
+            transcript.onComplete(line.id, text)
+            emit(line.id, text, samples)
+        }
     }
 
     /**
@@ -184,16 +194,21 @@ class MoonshineVoiceController(
         finaliseJob?.cancel()
         finaliseJob = callbackScope.launch {
             delay(TEXT_STABLE_FINALISE_MS)
+            if (!active) return@launch
+            val lineId = pendingLineId ?: return@launch
             val text = pendingText.trim()
-            if (active && text.isNotEmpty() && text != lastEmitted) {
-                emit(text, pendingSamples)
-            }
+            if (text.isEmpty()) return@launch
+            if (lineId == lastEmittedLineId && text == lastEmitted) return@launch
+            val samples = pendingSamples
+            transcript.commitActive(text)
+            emit(lineId, text, samples)
         }
     }
 
-    private fun emit(text: String, samples: FloatArray) {
+    private fun emit(lineId: Long, text: String, samples: FloatArray) {
         if (!active) return
         lastEmitted = text
+        lastEmittedLineId = lineId
         pendingText = ""
         pendingSamples = FloatArray(0)
         _state.update {
@@ -201,6 +216,7 @@ class MoonshineVoiceController(
                 level = rms(samples).coerceIn(0f, 1f) * 4f,
             )
         }
+        textSink(transcript.text())
         utteranceSink(text, samples)
     }
 
@@ -224,7 +240,14 @@ class MoonshineVoiceController(
         recorder = null
         audioJob?.cancel()
         audioJob = null
-        val text = lastText.ifBlank { lastEmitted }
+        val pendingId = pendingLineId
+        val pending = pendingText.trim()
+        val combined = if (pendingId != null && pending.isNotEmpty()) {
+            transcript.onPartial(pendingId, pending)
+        } else {
+            transcript.text()
+        }
+        val text = combined.ifBlank { lastText.ifBlank { lastEmitted } }
         if (text.isNotBlank()) onText(text)
         _state.value = VoiceInputState()
     }
