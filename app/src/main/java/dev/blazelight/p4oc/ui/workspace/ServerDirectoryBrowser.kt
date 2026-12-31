@@ -8,6 +8,10 @@ import dev.blazelight.p4oc.domain.workspace.ServerPath
 import dev.blazelight.p4oc.domain.workspace.ServerPathParse
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -90,11 +94,22 @@ private fun browseEntryName(entry: FileNodeDto): String? {
 internal fun mapBrowseFailure(error: Throwable): BrowseResult = when (error) {
     is CancellationException -> throw error
     is HttpException -> when (error.code()) {
-        HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_IMPLEMENTED -> BrowseResult.Unsupported
+        // 404 is both an old server without the browse route and a v2 LocationNotFoundError for a
+        // missing directory; the latter must stay readable so Add workspace can offer Create folder.
+        HTTP_NOT_FOUND -> if (error.isV2LocationNotFound()) BrowseResult.NotReadable else BrowseResult.Unsupported
+        HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_IMPLEMENTED -> BrowseResult.Unsupported
         else -> BrowseResult.NotReadable
     }
     is IOException, is StaleWorkspaceClientException -> BrowseResult.Offline
     else -> BrowseResult.NotReadable
+}
+
+private fun HttpException.isV2LocationNotFound(): Boolean {
+    val body = runCatching { response()?.errorBody()?.use { it.string() } }.getOrNull() ?: return false
+    val tag = runCatching {
+        ((Json.parseToJsonElement(body) as? JsonObject)?.get("_tag") as? JsonPrimitive)?.contentOrNull
+    }.getOrNull()
+    return tag == "LocationNotFoundError"
 }
 
 sealed interface WorkspacePathProblem {
