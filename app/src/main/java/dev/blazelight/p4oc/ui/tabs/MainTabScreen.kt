@@ -2241,7 +2241,7 @@ private fun globalVoiceHost(
     val assistant = VoiceAssistant.fromId(assistantId)
     val stt: VoiceController = remember(assistant) {
         if (assistant == VoiceAssistant.Moonshine) {
-            MoonshineVoiceController(context.applicationContext, moonshineModelStore)
+            MoonshineVoiceController(moonshineModelStore)
         } else {
             SherpaVoiceController(sherpaModelStore)
         }
