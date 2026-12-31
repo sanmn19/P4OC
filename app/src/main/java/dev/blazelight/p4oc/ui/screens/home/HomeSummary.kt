@@ -72,8 +72,10 @@ data class SessionPreview(
     val additions: Int,
     val deletions: Int,
     val isShared: Boolean,
-    /** Parent session id when this is a subagent session. */
+    /** Parent session id when this is a subagent or side chat session. */
     val parentId: String? = null,
+    /** True when this child session is a side chat rather than a subagent. */
+    val isSidechat: Boolean = false,
     /** Home workspace this session is grouped under (deepest user root, else its directory). */
     val groupKey: WorkspaceKey = workspaceKey,
 )
@@ -149,6 +151,7 @@ private fun buildSessionPreviews(
             deletions = session.summary?.deletions ?: 0,
             isShared = session.shareUrl != null,
             parentId = session.parentID,
+            isSidechat = session.isSidechat,
             // Attribution reads the server-reported directory, never the loading repository's workspace.
             groupKey = userWorkspaces.groupKeyFor(scoped.serverRef, session.directory),
         )
