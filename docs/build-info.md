@@ -1,5 +1,15 @@
 # Build info
 
+## 0.20.3 (37)
+
+- Date: 2026-12-31 13:36 PST
+- Branch: build/0.20.3
+- Commit: 96fc462
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 47dd8a1f881e8a639ca7d17c540276834af38cd4a55bba322c58ce3fefb84fbb
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.20.3-voice-dictation-debug.apk
+- Debug SHA-256: 2913169759994a19527a4d8d2d709dacbbcddf9a4e7e2f619d19e7556d9a4335
+
 ## 0.20.2 (36)
 
 - Date: 2026-12-31 13:22 PST
