@@ -5,56 +5,58 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import androidx.annotation.RequiresApi
-import dev.blazelight.p4oc.core.datastore.VibrationPattern
 import dev.blazelight.p4oc.core.log.AppLog
 
 private const val TAG = "HapticFeedback"
 private const val THROTTLE_MS = 2000L
-private const val TICK_DURATION_MS = 35L
-private const val CLICK_DURATION_MS = 50L
-private const val HEAVY_CLICK_DURATION_MS = 90L
-private const val LONG_PULSE_DURATION_MS = 200L
 
 /**
- * Best-effort haptic feedback. Honors system vibrate settings (DND/silent).
- * Throttled to avoid double-buzz when multiple completion signals fire.
+ * Best-effort vibration feedback driven by [VibrationPatterns] envelopes. Honors system vibrate
+ * settings (DND/silent). Throttled to avoid double-buzz when multiple completion signals fire.
  */
 class HapticFeedback(private val context: Context) {
 
     @Volatile
     private var lastVibrateMs: Long = 0L
 
-    fun vibrate(pattern: VibrationPattern, throttle: Boolean = true) {
-        if (pattern == VibrationPattern.None) return
+    fun vibrate(
+        pattern: VibrationPattern,
+        customLevels: List<Int> = VibrationPatterns.DEFAULT_CUSTOM_LEVELS,
+        throttle: Boolean = true,
+    ) {
+        val waveform = VibrationPatterns.toWaveform(
+            VibrationPatterns.levelsFor(pattern, customLevels)
+        ) ?: return
 
         val now = System.currentTimeMillis()
         if (throttle && now - lastVibrateMs < THROTTLE_MS) return
+        play(waveform, throttle, now)
+    }
 
+    fun preview(
+        pattern: VibrationPattern,
+        customLevels: List<Int> = VibrationPatterns.DEFAULT_CUSTOM_LEVELS,
+    ) {
+        vibrate(pattern, customLevels, throttle = false)
+    }
+
+    private fun play(waveform: VibrationWaveform, throttle: Boolean, now: Long) {
         try {
-            val vibrator = resolveVibrator() ?: return
-            if (!vibrator.hasVibrator()) return
+            val vibrator = resolveVibrator()
+            if (vibrator == null || !vibrator.hasVibrator()) return
             if (throttle) lastVibrateMs = now
 
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                    vibrator.vibrate(pattern.toEffect())
-                }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
-                    vibrator.vibrate(pattern.toFallbackEffect())
-                }
-                else -> {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(pattern.legacyDurationMs())
-                }
-            }
+            // API 26+ always supports amplitude waveforms; amplitude-less devices treat every
+            // non-zero amplitude as full strength.
+            val effect = VibrationEffect.createWaveform(
+                waveform.timingsMs,
+                waveform.amplitudes,
+                -1,
+            )
+            vibrator.vibrate(effect)
         } catch (e: Exception) {
             AppLog.w(TAG, "Vibration failed (${e::class.simpleName})")
         }
-    }
-
-    fun preview(pattern: VibrationPattern) {
-        vibrate(pattern, throttle = false)
     }
 
     private fun resolveVibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -62,68 +64,5 @@ class HapticFeedback(private val context: Context) {
     } else {
         @Suppress("DEPRECATION")
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun VibrationPattern.toEffect(): VibrationEffect = when (this) {
-        VibrationPattern.None -> VibrationEffect.createOneShot(0L, 0)
-        VibrationPattern.Tick -> predefinedOrFallback(VibrationEffect.EFFECT_TICK, TICK_DURATION_MS)
-        VibrationPattern.Click -> predefinedOrFallback(VibrationEffect.EFFECT_CLICK, CLICK_DURATION_MS)
-        VibrationPattern.HeavyClick -> predefinedOrFallback(VibrationEffect.EFFECT_HEAVY_CLICK, HEAVY_CLICK_DURATION_MS)
-        VibrationPattern.DoubleClick -> predefinedOrFallback(
-            VibrationEffect.EFFECT_DOUBLE_CLICK,
-            fallbackTimings = longArrayOf(0L, 45L, 80L, 45L),
-        )
-        VibrationPattern.LongPulse -> VibrationEffect.createOneShot(
-            LONG_PULSE_DURATION_MS,
-            VibrationEffect.DEFAULT_AMPLITUDE,
-        )
-        VibrationPattern.DoubleLongPulse -> VibrationEffect.createWaveform(
-            longArrayOf(0L, LONG_PULSE_DURATION_MS, 120L, LONG_PULSE_DURATION_MS),
-            -1,
-        )
-    }
-
-    private fun VibrationPattern.toFallbackEffect(): VibrationEffect = when (this) {
-        VibrationPattern.None -> VibrationEffect.createOneShot(0L, 0)
-        VibrationPattern.Tick -> VibrationEffect.createOneShot(TICK_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE)
-        VibrationPattern.Click -> VibrationEffect.createOneShot(CLICK_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE)
-        VibrationPattern.HeavyClick -> VibrationEffect.createOneShot(
-            HEAVY_CLICK_DURATION_MS,
-            VibrationEffect.DEFAULT_AMPLITUDE
-        )
-        VibrationPattern.DoubleClick -> VibrationEffect.createWaveform(longArrayOf(0L, 45L, 80L, 45L), -1)
-        VibrationPattern.LongPulse -> VibrationEffect.createOneShot(
-            LONG_PULSE_DURATION_MS,
-            VibrationEffect.DEFAULT_AMPLITUDE
-        )
-        VibrationPattern.DoubleLongPulse -> VibrationEffect.createWaveform(
-            longArrayOf(0L, LONG_PULSE_DURATION_MS, 120L, LONG_PULSE_DURATION_MS),
-            -1,
-        )
-    }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun predefinedOrFallback(effectId: Int, fallbackDurationMs: Long): VibrationEffect = runCatching {
-        VibrationEffect.createPredefined(effectId)
-    }.getOrElse {
-        VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun predefinedOrFallback(effectId: Int, fallbackTimings: LongArray): VibrationEffect = runCatching {
-        VibrationEffect.createPredefined(effectId)
-    }.getOrElse {
-        VibrationEffect.createWaveform(fallbackTimings, -1)
-    }
-
-    private fun VibrationPattern.legacyDurationMs(): Long = when (this) {
-        VibrationPattern.None -> 0L
-        VibrationPattern.Tick -> TICK_DURATION_MS
-        VibrationPattern.Click -> CLICK_DURATION_MS
-        VibrationPattern.HeavyClick -> HEAVY_CLICK_DURATION_MS
-        VibrationPattern.DoubleClick -> CLICK_DURATION_MS
-        VibrationPattern.LongPulse -> LONG_PULSE_DURATION_MS
-        VibrationPattern.DoubleLongPulse -> LONG_PULSE_DURATION_MS
     }
 }

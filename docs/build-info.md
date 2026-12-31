@@ -1,5 +1,16 @@
 # Build info
 
+## 0.21.0 (38)
+
+- Date: 2026-12-31 15:10 PST
+- Branch: main
+- Commit: 3cf7f8a (uncommitted vibration + song hooks work)
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/debug/app-debug.apk
+- SHA-256: 32ed274b74209b71a37d1295f3e046e855d88a15ea926ddacc417df13ea456f9
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.21.0-song-hooks-debug.apk
+- Debug SHA-256: 32ed274b74209b71a37d1295f3e046e855d88a15ea926ddacc417df13ea456f9
+- Taildrop: sent to s-s23-ultra
+
 ## 0.20.3 (37)
 
 - Date: 2026-12-31 13:36 PST

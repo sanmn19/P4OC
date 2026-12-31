@@ -361,7 +361,10 @@ class NotificationEventObserver constructor(
 
     /** The vibration setting applies to every notification, not just completions. */
     private fun vibrateForNotification() {
-        hapticFeedback.vibrate(cachedSettings.vibrationPattern)
+        hapticFeedback.vibrate(
+            cachedSettings.vibrationPattern,
+            cachedSettings.customVibrationLevels,
+        )
     }
 
     private fun ScopedEvent.route(sessionId: String) = NotificationRoute(
