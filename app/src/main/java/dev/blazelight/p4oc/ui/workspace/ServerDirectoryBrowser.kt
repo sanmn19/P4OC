@@ -94,9 +94,10 @@ private fun browseEntryName(entry: FileNodeDto): String? {
 internal fun mapBrowseFailure(error: Throwable): BrowseResult = when (error) {
     is CancellationException -> throw error
     is HttpException -> when (error.code()) {
-        // 404 is both an old server without the browse route and a v2 LocationNotFoundError for a
-        // missing directory; the latter must stay readable so Add workspace can offer Create folder.
-        HTTP_NOT_FOUND -> if (error.isV2LocationNotFound()) BrowseResult.NotReadable else BrowseResult.Unsupported
+        // 404 is both an old server without the browse route and a v2 missing-directory error
+        // (FileNotFoundError / LocationNotFoundError); a missing directory must stay readable so
+        // Add workspace notices it and creates the folder.
+        HTTP_NOT_FOUND -> if (error.isV2MissingPath()) BrowseResult.NotReadable else BrowseResult.Unsupported
         HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_IMPLEMENTED -> BrowseResult.Unsupported
         else -> BrowseResult.NotReadable
     }
@@ -104,12 +105,12 @@ internal fun mapBrowseFailure(error: Throwable): BrowseResult = when (error) {
     else -> BrowseResult.NotReadable
 }
 
-private fun HttpException.isV2LocationNotFound(): Boolean {
+private fun HttpException.isV2MissingPath(): Boolean {
     val body = runCatching { response()?.errorBody()?.use { it.string() } }.getOrNull() ?: return false
     val tag = runCatching {
         ((Json.parseToJsonElement(body) as? JsonObject)?.get("_tag") as? JsonPrimitive)?.contentOrNull
     }.getOrNull()
-    return tag == "LocationNotFoundError"
+    return tag == "FileNotFoundError" || tag == "LocationNotFoundError"
 }
 
 sealed interface WorkspacePathProblem {

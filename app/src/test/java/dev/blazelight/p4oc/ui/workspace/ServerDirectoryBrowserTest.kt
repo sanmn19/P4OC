@@ -107,14 +107,17 @@ class ServerDirectoryBrowserTest {
     }
 
     @Test
-    fun mapsV2LocationNotFoundToNotReadable() {
-        val body = """
-            {"_tag":"LocationNotFoundError","location":{"directory":"/missing"},
-             "message":"Location not found: /missing"}
-        """.trimIndent().toResponseBody("application/json".toMediaType())
-        val error = HttpException(Response.error<Any>(HTTP_NOT_FOUND, body))
+    fun mapsV2MissingPathErrorsToNotReadable() {
+        listOf(
+            """{"_tag":"FileNotFoundError","path":"/missing","message":"Directory not found: /missing"}""",
+            """{"_tag":"LocationNotFoundError","location":{"directory":"/missing"},""" +
+                """"message":"Location not found: /missing"}""",
+        ).forEach { json ->
+            val body = json.toResponseBody("application/json".toMediaType())
+            val error = HttpException(Response.error<Any>(HTTP_NOT_FOUND, body))
 
-        assertSame(BrowseResult.NotReadable, mapBrowseFailure(error))
+            assertSame(BrowseResult.NotReadable, mapBrowseFailure(error))
+        }
     }
 
     @Test

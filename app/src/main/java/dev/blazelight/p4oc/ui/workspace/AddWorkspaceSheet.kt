@@ -129,6 +129,7 @@ internal class AddWorkspaceState(val request: AddWorkspaceRequest) {
 
     private var browseJob: Job? = null
     private var validationJob: Job? = null
+    private var folderCreationToken = 0
 
     fun selectedOption(): AddWorkspaceServerOption? =
         request.servers.firstOrNull { it.server.endpointKey == selectedEndpointKey }
@@ -267,12 +268,53 @@ internal class AddWorkspaceState(val request: AddWorkspaceRequest) {
         )
         when (validation) {
             is WorkspacePathValidation.Invalid -> {
-                if (isCurrent(submission.raw, submission.endpointKey)) {
+                val parsed = (ServerPath.parseUserInput(submission.raw) as? ServerPathParse.Valid)?.path
+                val missing = validation.problem as? WorkspacePathProblem.Missing
+                if (missing != null && parsed != null) {
+                    createMissingFolderAndPersist(parsed, missing, submission)
+                } else if (isCurrent(submission.raw, submission.endpointKey)) {
                     pathProblem = validation.problem
                     allowUnverified = validation.problem == WorkspacePathProblem.Unverifiable
                 }
             }
             is WorkspacePathValidation.Valid -> persistValidatedPath(validation.path, submission)
+        }
+    }
+
+    private suspend fun createMissingFolderAndPersist(
+        path: ServerPath,
+        missing: WorkspacePathProblem.Missing,
+        submission: AddWorkspaceValidationRequest,
+    ) {
+        val server = submission.option.server
+        val token = ++folderCreationToken
+        isCreating = true
+        val problem = try {
+            runCatching {
+                submission.dependencies.createFolder(server, path)
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                error.message ?: error.javaClass.simpleName
+            }
+        } finally {
+            if (folderCreationToken == token) isCreating = false
+        }
+        if (!isCurrent(submission.raw, submission.endpointKey)) return
+        if (problem != null) {
+            pathProblem = missing
+            createProblem = problem
+            return
+        }
+        createProblem = null
+        val validation = validateWorkspacePath(
+            raw = submission.raw,
+            existingRoots = submission.dependencies.rootsFor(server),
+            browser = submission.dependencies.browserFor(server),
+            allowUnverified = submission.allowUnverified,
+        )
+        when (validation) {
+            is WorkspacePathValidation.Valid -> persistValidatedPath(validation.path, submission)
+            is WorkspacePathValidation.Invalid -> pathProblem = validation.problem
         }
     }
 
