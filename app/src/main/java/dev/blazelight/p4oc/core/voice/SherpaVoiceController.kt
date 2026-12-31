@@ -44,9 +44,13 @@ class SherpaVoiceController(
     override val state: StateFlow<VoiceInputState> = _state.asStateFlow()
 
     private var sessionJob: Job? = null
+    private var finishJob: Job? = null
 
     @Volatile
     private var stopping = false
+
+    /** Invalidates callbacks from a previous session after stop, cancel or restart. */
+    private var sessionGeneration = 0L
     private var recorder: AudioRecord? = null
     private var recognizer: SherpaStreamingRecognizer? = null
 
@@ -57,6 +61,9 @@ class SherpaVoiceController(
             _state.value = VoiceInputState(VoicePhase.Error, "Download the Sherpa model in Settings → Voice first.")
             return
         }
+        finishJob?.cancel()
+        finishJob = null
+        val generation = ++sessionGeneration
         _state.value = VoiceInputState(VoicePhase.Preparing)
         stopping = false
         sessionJob?.cancel()
@@ -69,7 +76,7 @@ class SherpaVoiceController(
                 }
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
-                runSession(engine, audio, onText, onUtterance)
+                runSession(engine, audio, onText, onUtterance, generation)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -83,17 +90,21 @@ class SherpaVoiceController(
         }
     }
 
-    override fun stop(onText: (String) -> Unit) = finish(onText, send = false)
+    override fun stop(onText: (String) -> Unit) = finish(onText)
 
-    override fun stopAndSend(onText: (String) -> Unit) = finish(onText, send = true)
+    override fun stopAndSend(onText: (String) -> Unit) = finish(onText)
 
     override fun cancel() {
+        sessionGeneration++
+        finishJob?.cancel()
+        finishJob = null
         stopping = true
         sessionJob?.cancel()
         sessionJob = null
         recorder?.runCatching { stop() }
         recorder?.runCatching { release() }
         recorder = null
+        committed = ""
         _state.value = VoiceInputState()
     }
 
@@ -104,25 +115,28 @@ class SherpaVoiceController(
         scope.cancel()
     }
 
-    private fun finish(onText: (String) -> Unit, send: Boolean) {
+    private fun finish(onText: (String) -> Unit) {
+        if (stopping) return
         val job = sessionJob ?: return
+        val generation = sessionGeneration
         stopping = true
         recorder?.runCatching { stop() }
-        scope.launch {
+        finishJob = scope.launch {
             try {
                 val engine = recognizer
                 if (engine != null) {
                     val finalText = withLock { engine.text() }
                     val combined = VoiceTranscript.join(committed, finalText)
-                    if (combined.isNotBlank()) onText(combined)
-                    if (send) onText(combined)
-                } else if (send) {
+                    // Always clear the decoder so the next dictation session starts empty.
+                    withLock { engine.reset() }
+                    if (generation == sessionGeneration && combined.isNotBlank()) onText(combined)
+                } else if (generation == sessionGeneration && committed.isNotBlank()) {
                     onText(committed)
                 }
             } finally {
                 job.cancel()
-                sessionJob = null
-                _state.value = VoiceInputState()
+                if (sessionJob === job) sessionJob = null
+                if (generation == sessionGeneration) _state.value = VoiceInputState()
             }
         }
     }
@@ -133,14 +147,18 @@ class SherpaVoiceController(
     private var committed = ""
     private var lastEmitAt = 0L
 
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "LongParameterList")
     private suspend fun CoroutineScope.runSession(
         engine: SherpaStreamingRecognizer,
         audio: AudioRecord,
         onText: (String) -> Unit,
         onUtterance: (String, FloatArray) -> Unit,
+        generation: Long,
     ) {
         committed = ""
+        // The recognizer stream is reused; stale decoder text from the previous session would
+        // otherwise be emitted as the start of the new transcript.
+        withLock { engine.reset() }
         val utteranceAudio = ArrayList<Float>(SAMPLE_RATE * 20)
         var lastTextChangeAt = System.currentTimeMillis()
         var lastPartial = ""
@@ -150,6 +168,7 @@ class SherpaVoiceController(
             val read = audio.read(chunk, 0, chunk.size)
             if (read < 0) break
             if (read == 0) continue
+            if (stopping || generation != sessionGeneration) break
             val samples = FloatArray(read) { chunk[it] / 32768f }
             utteranceAudio.addAll(samples.toList())
             var sum = 0f
@@ -165,7 +184,7 @@ class SherpaVoiceController(
                 lastPartial = partial
                 lastTextChangeAt = now
             }
-            if (partial.isNotBlank() && now - lastEmitAt >= EMIT_INTERVAL_MS) {
+            if (partial.isNotBlank() && now - lastEmitAt >= EMIT_INTERVAL_MS && generation == sessionGeneration) {
                 lastEmitAt = now
                 onText(VoiceTranscript.join(committed, partial))
             }
@@ -190,7 +209,7 @@ class SherpaVoiceController(
                 lastPartial = ""
                 lastTextChangeAt = now
                 lastEmitAt = 0L
-                if (finalized.utterance.isNotBlank()) {
+                if (finalized.utterance.isNotBlank() && generation == sessionGeneration) {
                     onText(finalized.transcript)
                     onUtterance(finalized.utterance, audio)
                 }
