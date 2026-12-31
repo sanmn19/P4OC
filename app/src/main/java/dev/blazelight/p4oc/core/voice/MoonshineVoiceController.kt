@@ -63,6 +63,9 @@ class MoonshineVoiceController(
     private var finaliseJob: Job? = null
     private var active = false
 
+    /** Invalidates queued transcript callbacks from a previous session. */
+    private var sessionGeneration = 0L
+
     private val visitor = object : TranscriptEvent.Visitor {
         override fun onLineStarted(event: TranscriptEvent.LineStarted) = onLine(event.line)
 
@@ -96,6 +99,7 @@ class MoonshineVoiceController(
             return
         }
         active = true
+        val generation = ++sessionGeneration
         lastText = ""
         lastEmitted = ""
         lastEmittedLineId = null
@@ -119,7 +123,7 @@ class MoonshineVoiceController(
                     ?: error("Microphone unavailable")
                 recorder = audio
                 audio.startRecording()
-                if (!active) return@launch
+                if (!active || generation != sessionGeneration) return@launch
                 _state.value = VoiceInputState(VoicePhase.Listening)
                 val chunk = ShortArray(CHUNK_SAMPLES)
                 while (active && isActive) {
@@ -165,6 +169,7 @@ class MoonshineVoiceController(
     @Suppress("ReturnCount")
     private fun onLine(line: TranscriptLine) {
         if (!active) return
+        val generation = sessionGeneration
         val text = line.text?.trim().orEmpty()
         if (text.isEmpty()) return
         val samples = line.audioData ?: FloatArray(0)
@@ -173,6 +178,7 @@ class MoonshineVoiceController(
             pendingText = text
             pendingLineId = line.id
             callbackScope.launch {
+                if (!active || generation != sessionGeneration) return@launch
                 lastText = text
                 textSink(transcript.onPartial(line.id, text))
                 scheduleFinalise()
@@ -181,6 +187,7 @@ class MoonshineVoiceController(
         }
         if (line.id == lastEmittedLineId && text == lastEmitted) return
         callbackScope.launch {
+            if (!active || generation != sessionGeneration) return@launch
             transcript.onComplete(line.id, text)
             emit(line.id, text, samples)
         }
@@ -191,10 +198,11 @@ class MoonshineVoiceController(
      * unchanged text after a pause, mirroring the Sherpa controller's stability finalisation.
      */
     private fun scheduleFinalise() {
+        val generation = sessionGeneration
         finaliseJob?.cancel()
         finaliseJob = callbackScope.launch {
             delay(TEXT_STABLE_FINALISE_MS)
-            if (!active) return@launch
+            if (!active || generation != sessionGeneration) return@launch
             val lineId = pendingLineId ?: return@launch
             val text = pendingText.trim()
             if (text.isEmpty()) return@launch
@@ -232,7 +240,9 @@ class MoonshineVoiceController(
     override fun stopAndSend(onText: (String) -> Unit) = finish(onText)
 
     private fun finish(onText: (String) -> Unit) {
+        if (!active) return
         active = false
+        sessionGeneration++
         finaliseJob?.cancel()
         finaliseJob = null
         recorder?.runCatching { stop() }
@@ -248,12 +258,17 @@ class MoonshineVoiceController(
             transcript.text()
         }
         val text = combined.ifBlank { lastText.ifBlank { lastEmitted } }
+        pendingText = ""
+        pendingLineId = null
+        pendingSamples = FloatArray(0)
+        transcript.clear()
         if (text.isNotBlank()) onText(text)
         _state.value = VoiceInputState()
     }
 
     override fun cancel() {
         active = false
+        sessionGeneration++
         finaliseJob?.cancel()
         finaliseJob = null
         recorder?.runCatching { stop() }
@@ -261,6 +276,10 @@ class MoonshineVoiceController(
         recorder = null
         audioJob?.cancel()
         audioJob = null
+        pendingText = ""
+        pendingLineId = null
+        pendingSamples = FloatArray(0)
+        transcript.clear()
         _state.value = VoiceInputState()
     }
 

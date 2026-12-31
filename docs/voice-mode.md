@@ -77,6 +77,9 @@ with a renamed ONNX Runtime so it can coexist with sherpa-onnx (see `app/libs/RE
 - Voice isolation (optional, Settings → Voice): utterances whose speaker embedding does not match
   the enrolled profile are ignored before routing. The gate has a tolerance band so borderline
   matches are kept.
+- Sending a message ends any active composer dictation and discards its transcript, so the next
+  voice-button press starts a fresh draft. While dictating into a field that has grown past its
+  visible height, the composer scrolls to keep the newest words in view.
 
 ## Where it lives
 

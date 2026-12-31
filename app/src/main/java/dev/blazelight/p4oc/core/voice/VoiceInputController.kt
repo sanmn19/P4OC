@@ -55,9 +55,13 @@ class VoiceInputController(
     override val state: StateFlow<VoiceInputState> = _state.asStateFlow()
 
     private var sessionJob: Job? = null
+    private var finishJob: Job? = null
 
     @Volatile
     private var stopping = false
+
+    /** Invalidates callbacks from a previous session after stop, cancel or restart. */
+    private var sessionGeneration = 0L
     private var recorder: AudioRecord? = null
     private var transcriber: WhisperTranscriber? = null
     private var loadedModelId: String? = null
@@ -70,6 +74,9 @@ class VoiceInputController(
             _state.value = VoiceInputState(VoicePhase.Error, "Download a whisper model in Settings → Voice first.")
             return
         }
+        finishJob?.cancel()
+        finishJob = null
+        val generation = ++sessionGeneration
         _state.value = VoiceInputState(VoicePhase.Preparing)
         stopping = false
         sessionJob?.cancel()
@@ -85,7 +92,7 @@ class VoiceInputController(
                 }
                 audio.startRecording()
                 _state.value = VoiceInputState(VoicePhase.Listening)
-                runSession(engine, audio, onText)
+                runSession(engine, audio, onText, generation)
                 onUtterance(committed, synchronized(windowLock) { window.toSamples() })
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -101,18 +108,22 @@ class VoiceInputController(
     }
 
     /** Stops recording, transcribes the tail once and keeps the text in the field. */
-    override fun stop(onText: (String) -> Unit) = finish(onText, send = false)
+    override fun stop(onText: (String) -> Unit) = finish(onText)
 
     /** Stops recording, transcribes the tail and hands the text to the caller for sending. */
-    override fun stopAndSend(onText: (String) -> Unit) = finish(onText, send = true)
+    override fun stopAndSend(onText: (String) -> Unit) = finish(onText)
 
     override fun cancel() {
+        sessionGeneration++
+        finishJob?.cancel()
+        finishJob = null
         stopping = true
         sessionJob?.cancel()
         sessionJob = null
         recorder?.runCatching { stop() }
         recorder?.runCatching { release() }
         recorder = null
+        committed = ""
         _state.value = VoiceInputState()
     }
 
@@ -124,11 +135,13 @@ class VoiceInputController(
         scope.cancel()
     }
 
-    private fun finish(onText: (String) -> Unit, send: Boolean) {
+    private fun finish(onText: (String) -> Unit) {
+        if (stopping) return
         val job = sessionJob ?: return
+        val generation = sessionGeneration
         stopping = true
         recorder?.runCatching { stop() }
-        scope.launch {
+        finishJob = scope.launch {
             try {
                 val tail = synchronized(windowLock) { window.toSamples() }
                 val engine = transcriber
@@ -138,15 +151,17 @@ class VoiceInputController(
                         val text = transcribe(engine, gated)
                         if (text.isNotBlank()) {
                             committed = mergeTranscript(committed, text)
-                            onText(committed)
                         }
                     }
                 }
-                if (send) onText(committed)
+                // stopAndSend's callback sends once; stop's callback keeps the text once.
+                if (generation == sessionGeneration && committed.isNotBlank()) {
+                    onText(committed)
+                }
             } finally {
                 job.cancel()
-                sessionJob = null
-                _state.value = VoiceInputState()
+                if (sessionJob === job) sessionJob = null
+                if (generation == sessionGeneration) _state.value = VoiceInputState()
             }
         }
     }
@@ -157,10 +172,12 @@ class VoiceInputController(
     private val window = ArrayList<Float>(SAMPLE_RATE * 10)
     private var committed: String = ""
 
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
     private suspend fun CoroutineScope.runSession(
         engine: WhisperTranscriber,
         audio: AudioRecord,
         onText: (String) -> Unit,
+        generation: Long,
     ) {
         synchronized(windowLock) { window.clear() }
         committed = ""
@@ -170,6 +187,7 @@ class VoiceInputController(
             val read = audio.read(chunk, 0, chunk.size)
             if (read < 0) break
             if (read == 0) continue
+            if (stopping || generation != sessionGeneration) break
             var sum = 0f
             synchronized(windowLock) {
                 for (i in 0 until read) {
@@ -194,7 +212,7 @@ class VoiceInputController(
             val gated = denoise(pending)
             if (gated.isEmpty()) continue
             val text = transcribe(engine, gated)
-            if (text.isNotBlank()) {
+            if (text.isNotBlank() && generation == sessionGeneration) {
                 committed = mergeTranscript(committed, text)
                 onText(committed)
             }

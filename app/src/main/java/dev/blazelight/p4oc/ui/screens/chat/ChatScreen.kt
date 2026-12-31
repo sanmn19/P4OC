@@ -826,7 +826,12 @@ fun ChatScreen(
                                     viewModel.refreshCommandsIfNeeded()
                                 }
                             },
-                            onSend = { viewModel.sendMessage() },
+                            onSend = {
+                                val sent = viewModel.sendMessage()
+                                // Sending ends dictation so the next mic press starts a fresh draft.
+                                if (sent && !voiceModeState.active) voiceController.cancel()
+                                sent
+                            },
                             isLoading = uiState.isSending,
                             enabled = connectionState is ConnectionState.Connected,
                             isBusy = uiState.isBusy,
@@ -854,10 +859,14 @@ fun ChatScreen(
                             promptHistory = promptHistory,
                             promptHistorySessionId = uiState.session?.id,
                             enterToSend = chatSettings.enterToSend,
-                            voiceState = when (voiceState.phase) {
-                                dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
+                            voiceState = when {
+                                // Hands-free voice mode owns the streaming recognizer; the composer
+                                // mic must not stop it or dump its transcript into the draft.
+                                voiceModeState.active ->
+                                    dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Hidden
+                                voiceState.phase == dev.blazelight.p4oc.core.voice.VoicePhase.Listening ->
                                     dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Listening
-                                dev.blazelight.p4oc.core.voice.VoicePhase.Preparing ->
+                                voiceState.phase == dev.blazelight.p4oc.core.voice.VoicePhase.Preparing ->
                                     dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Preparing
                                 else -> dev.blazelight.p4oc.ui.components.chat.VoiceButtonState.Idle
                             },

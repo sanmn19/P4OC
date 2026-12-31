@@ -2,11 +2,13 @@ package dev.blazelight.p4oc.ui.components.chat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -163,6 +165,7 @@ fun ChatInputBar(
     quoteText: String = "",
     quoteTruncated: Boolean = false,
     onRemoveQuote: () -> Unit = {},
+    inputScrollState: ScrollState = rememberScrollState(),
 ) {
     val theme = LocalOpenCodeTheme.current
     val focusRequester = remember { FocusRequester() }
@@ -182,6 +185,11 @@ fun ChatInputBar(
         if (value != textState.text.toString()) {
             historyNavigator.reset(value)
             textState.setTextAndPlaceCursorAtEnd(value)
+            if (value.isNotEmpty()) {
+                // Let the grown multi-line text be measured, then keep the latest dictated words in view.
+                withFrameNanos { }
+                inputScrollState.scrollTo(inputScrollState.maxValue)
+            }
         }
     }
     // Field edits → hoisted state. TextFieldState manages the IME composing
@@ -447,7 +455,8 @@ fun ChatInputBar(
                             onKeyboardAction = { performDefault ->
                                 if (enterToSend) submitFromEnter() else performDefault()
                             },
-                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4)
+                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                            scrollState = inputScrollState,
                         )
                     }
 
