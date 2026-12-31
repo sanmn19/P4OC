@@ -16,6 +16,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -103,6 +104,20 @@ class ServerDirectoryBrowserTest {
     @Test
     fun mapsOtherHttpStatusesToNotReadable() {
         assertSame(BrowseResult.NotReadable, mapBrowseFailure(httpException(HTTP_INTERNAL_SERVER_ERROR)))
+    }
+
+    @Test
+    fun mapsV2MissingPathErrorsToNotReadable() {
+        listOf(
+            """{"_tag":"FileNotFoundError","path":"/missing","message":"Directory not found: /missing"}""",
+            """{"_tag":"LocationNotFoundError","location":{"directory":"/missing"},""" +
+                """"message":"Location not found: /missing"}""",
+        ).forEach { json ->
+            val body = json.toResponseBody("application/json".toMediaType())
+            val error = HttpException(Response.error<Any>(HTTP_NOT_FOUND, body))
+
+            assertSame(BrowseResult.NotReadable, mapBrowseFailure(error))
+        }
     }
 
     @Test
