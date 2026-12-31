@@ -1,6 +1,9 @@
 package dev.blazelight.p4oc.domain.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // ============================================================================
 // Project
@@ -54,8 +57,15 @@ data class Session(
     val compactingAt: Long? = null,
     val summary: SessionSummary? = null,
     val shareUrl: String? = null,
-    val revert: SessionRevert? = null
-)
+    val revert: SessionRevert? = null,
+    val metadata: JsonObject? = null
+) {
+    val isSidechat: Boolean
+        get() = (metadata?.get("sidechat") as? JsonPrimitive)?.booleanOrNull == true
+
+    val isSubagent: Boolean
+        get() = parentID != null && !isSidechat
+}
 
 @Serializable
 data class SessionSummary(

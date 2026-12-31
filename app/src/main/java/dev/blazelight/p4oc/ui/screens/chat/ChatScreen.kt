@@ -63,8 +63,10 @@ import dev.blazelight.p4oc.ui.components.chat.ChatJumpNavigationButtons
 import dev.blazelight.p4oc.ui.components.chat.FilePickerDialog
 import dev.blazelight.p4oc.ui.components.chat.InlinePermissionPrompt
 import dev.blazelight.p4oc.ui.components.chat.LocalChatMediaLoader
+import dev.blazelight.p4oc.ui.components.chat.LocalQuoteSelectionActions
 import dev.blazelight.p4oc.ui.components.chat.ModelAgentSelectorBar
 import dev.blazelight.p4oc.ui.components.chat.PhoneAttachmentSheet
+import dev.blazelight.p4oc.ui.components.chat.QuoteSelectionActions
 import dev.blazelight.p4oc.ui.components.command.CommandPalette
 import dev.blazelight.p4oc.ui.components.command.rememberResolvedCommandMetadata
 import dev.blazelight.p4oc.ui.components.question.InlineQuestionCard
@@ -79,6 +81,7 @@ import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import dev.blazelight.p4oc.ui.workspace.LocalWorkspaceLabels
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -174,8 +177,11 @@ fun ChatScreen(
     onViewSessionDiff: ((String) -> Unit)? = null,
     onOpenSubSession: ((String) -> Unit)? = null,
     onProviderAuthRequired: ((String) -> Unit)? = null,
-    onSessionLoaded: ((sessionId: String, sessionTitle: String) -> Unit)? = null,
+    onSessionLoaded: ((sessionId: String, sessionTitle: String, isSidechat: Boolean, mainId: String?) -> Unit)? = null,
     onConnectionStateChanged: ((SessionConnectionState?) -> Unit)? = null,
+    onOpenSideChat: ((String) -> Unit)? = null,
+    onOpenMainChat: ((String) -> Unit)? = null,
+    onCloseSideChatTab: ((String) -> Unit)? = null,
     isActiveTab: Boolean = true,
     requestInitialInputFocus: Boolean = false,
 ) {
@@ -235,10 +241,13 @@ fun ChatScreen(
         launchedAttachmentOwner = null
     }
     val subagents by viewModel.subagents.collectAsStateWithLifecycle()
+    val sideChats by viewModel.sideChats.collectAsStateWithLifecycle()
+    val mainChat by viewModel.mainChat.collectAsStateWithLifecycle()
     val runningScripts by viewModel.runningScripts.collectAsStateWithLifecycle()
     val backgroundProcesses by viewModel.backgroundProcesses.collectAsStateWithLifecycle()
     var showRunningScripts by remember { mutableStateOf(false) }
     var showAgentMessaging by remember { mutableStateOf(false) }
+    var showSideChatPicker by remember { mutableStateOf(false) }
     // A missed terminal event leaves the chat "in progress" forever; ask the server while busy.
     LaunchedEffect(uiState.isBusy) {
         while (uiState.isBusy) {
@@ -425,9 +434,14 @@ fun ChatScreen(
     }
 
     // Notify parent when session is loaded
-    LaunchedEffect(uiState.session) {
+    LaunchedEffect(uiState.session, mainChat) {
         uiState.session?.let { session ->
-            onSessionLoaded?.invoke(session.id, session.title)
+            val mainId = if (session.isSidechat) {
+                mainChat?.sessionId ?: session.parentID
+            } else {
+                session.id
+            }
+            onSessionLoaded?.invoke(session.id, session.title, session.isSidechat, mainId)
         }
     }
 
@@ -508,6 +522,12 @@ fun ChatScreen(
     val promptHistory = remember(messages) { messages.toPromptHistory() }
     val coroutineScope = rememberCoroutineScope()
     var composerFocused by remember { mutableStateOf(false) }
+    val quoteSelectionActions = remember(viewModel) {
+        QuoteSelectionActions(
+            onQuote = viewModel::quoteInCurrentChat,
+            onQuoteInSideChat = viewModel::quoteInSideChat,
+        )
+    }
 
     // Derived state: true when the list cannot advance toward the tail. Keyed on listState so a
     // session's async null->id load (which recreates listState) cannot leave this observing a
@@ -725,67 +745,80 @@ fun ChatScreen(
                     viewModel.loadTodos()
                     showTodoTracker = true
                 },
+                onSideChats = { showSideChatPicker = true },
                 )
             }
         },
         bottomBar = {
-            // Sub-agent sessions are read-only — hide input bar and model selector
-            val isSubAgent = uiState.session?.parentID != null
-            if (!isSubAgent) {
-                Column(
-                    modifier = Modifier
-                        .imePadding()
-                        .navigationBarsPadding()
-                ) {
-                    SubagentStrip(
-                        subagents = subagents,
-                        onOpen = { subSessionId -> onOpenSubSession?.invoke(subSessionId) },
-                        onMoveToBackground = onNavigateBack,
-                    )
-                    // Hairline separating the flat composer from the chat above it.
-                    HorizontalDivider(
-                        color = LocalOpenCodeTheme.current.border,
-                        thickness = Sizing.strokeThin
-                    )
-                    uiState.runNotice?.let { notice -> RunNoticeBanner(notice) }
-                    BackgroundProcessStrip(
-                        processes = backgroundProcesses,
-                        onStop = viewModel::stopBackgroundProcess,
-                    )
-                    ModelAgentSelectorBar(
-                        availableAgents = availableAgents,
-                        selectedAgent = selectedAgent,
-                        onAgentSelected = viewModel.modelAgentManager::selectAgent,
-                        availableModels = availableModels,
-                        selectedModel = selectedModel,
-                        onModelSelected = viewModel.modelAgentManager::selectModel,
-                        selectedReasoningEffort = selectedReasoningEffort,
-                        onReasoningEffortSelected = viewModel.modelAgentManager::selectReasoningEffort,
-                        favoriteModels = favoriteModels,
-                        recentModels = recentModels,
-                        onToggleFavorite = viewModel.modelAgentManager::toggleFavoriteModel,
-                        usedContextTokens = contextUsage?.tokens,
-                        contextUsageModel = contextUsage?.let {
-                            ModelInput(providerID = it.providerID, modelID = it.modelID)
-                        },
-                        providerNames = providerNames,
-                    )
-                    if (uploadState.isActive || uploadState.failures.isNotEmpty()) {
-                        val theme = LocalOpenCodeTheme.current
-                        TextButton(
-                            onClick = { showUploads = true },
-                            modifier = Modifier.testTag("review_pending_uploads"),
-                        ) {
-                            Text(
-                                if (uploadState.isActive) {
-                                    stringResource(R.string.chat_upload_active_review)
-                                } else {
-                                    stringResource(R.string.chat_upload_attention_review)
-                                },
-                                color = if (uploadState.isActive) theme.accent else theme.warning,
-                            )
-                        }
+            // Sub-agent sessions are read-only — hide input bar and model selector.
+            // Side chats are writable chats, not subagents.
+            val isSubAgent = uiState.session?.isSubagent == true
+            ChatSideChatWiring(
+                isSubAgent = isSubAgent,
+                sideChats = sideChats,
+                mainChat = mainChat,
+                openSideChatRequests = viewModel.openSideChatRequests,
+                closeSideChat = viewModel::closeSideChat,
+                reopenSideChat = viewModel::reopenSideChat,
+                onOpenSideChat = onOpenSideChat,
+                onOpenMainChat = onOpenMainChat,
+                onCloseSideChatTab = onCloseSideChatTab,
+                showPicker = showSideChatPicker,
+                onShowPickerChange = { showSideChatPicker = it },
+            ) {
+                SubagentStrip(
+                    subagents = subagents,
+                    onOpen = { subSessionId -> onOpenSubSession?.invoke(subSessionId) },
+                    onMoveToBackground = onNavigateBack,
+                )
+                // Hairline separating the flat composer from the chat above it.
+                HorizontalDivider(
+                    color = LocalOpenCodeTheme.current.border,
+                    thickness = Sizing.strokeThin
+                )
+                uiState.runNotice?.let { notice -> RunNoticeBanner(notice) }
+                BackgroundProcessStrip(
+                    processes = backgroundProcesses,
+                    onStop = viewModel::stopBackgroundProcess,
+                )
+                ModelAgentSelectorBar(
+                    availableAgents = availableAgents,
+                    selectedAgent = selectedAgent,
+                    onAgentSelected = viewModel.modelAgentManager::selectAgent,
+                    availableModels = availableModels,
+                    selectedModel = selectedModel,
+                    onModelSelected = viewModel.modelAgentManager::selectModel,
+                    selectedReasoningEffort = selectedReasoningEffort,
+                    onReasoningEffortSelected = viewModel.modelAgentManager::selectReasoningEffort,
+                    favoriteModels = favoriteModels,
+                    recentModels = recentModels,
+                    onToggleFavorite = viewModel.modelAgentManager::toggleFavoriteModel,
+                    usedContextTokens = contextUsage?.tokens,
+                    contextUsageModel = contextUsage?.let {
+                        ModelInput(providerID = it.providerID, modelID = it.modelID)
+                    },
+                    providerNames = providerNames,
+                )
+                if (uploadState.isActive || uploadState.failures.isNotEmpty()) {
+                    val theme = LocalOpenCodeTheme.current
+                    TextButton(
+                        onClick = { showUploads = true },
+                        modifier = Modifier.testTag("review_pending_uploads"),
+                    ) {
+                        Text(
+                            if (uploadState.isActive) {
+                                stringResource(R.string.chat_upload_active_review)
+                            } else {
+                                stringResource(R.string.chat_upload_attention_review)
+                            },
+                            color = if (uploadState.isActive) theme.accent else theme.warning,
+                        )
                     }
+                }
+                ChatComposerQuoteWiring(
+                    uiState = uiState,
+                    onRemoveQuote = viewModel::removeQuote,
+                ) { quoteText, quoteTruncated, onRemoveQuote, focusRequestId ->
                     CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
                         ChatInputBar(
                             value = uiState.inputText,
@@ -818,6 +851,7 @@ fun ChatScreen(
                             onRetryCommands = { viewModel.refreshCommandsIfNeeded(force = true) },
                             onCommandSelected = { /* Command text is already updated via onValueChange */ },
                             requestFocus = requestInitialInputFocus,
+                            focusRequestId = focusRequestId,
                             isActiveTab = isActiveTab,
                             onComposerFocusChanged = { composerFocused = it },
                             promptHistory = promptHistory,
@@ -849,6 +883,9 @@ fun ChatScreen(
                                     }
                                 }
                             },
+                            quoteText = quoteText,
+                            quoteTruncated = quoteTruncated,
+                            onRemoveQuote = onRemoveQuote,
                         )
                     }
                 }
@@ -928,132 +965,137 @@ fun ChatScreen(
                 if (!hasContent && !uiState.isLoading) {
                     EmptyChatView(modifier = Modifier.align(Alignment.Center))
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().testTag("message_list"),
-                        contentPadding = PaddingValues(vertical = Spacing.xxs, horizontal = Spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
+                    CompositionLocalProvider(
+                        LocalQuoteSelectionActions provides quoteSelectionActions,
                     ) {
-                        if (uiState.hasOlderMessages) {
-                            item(key = "load_older_messages") {
-                                TextButton(
-                                    onClick = viewModel::loadOlderMessages,
-                                    enabled = !uiState.isLoadingOlderMessages,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    if (uiState.isLoadingOlderMessages) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(Sizing.iconSm),
-                                            strokeWidth = Spacing.hairline,
-                                        )
-                                        Spacer(Modifier.width(Spacing.xs))
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().testTag("message_list"),
+                            contentPadding = PaddingValues(vertical = Spacing.xxs, horizontal = Spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
+                        ) {
+                            if (uiState.hasOlderMessages) {
+                                item(key = "load_older_messages") {
+                                    TextButton(
+                                        onClick = viewModel::loadOlderMessages,
+                                        enabled = !uiState.isLoadingOlderMessages,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (uiState.isLoadingOlderMessages) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(Sizing.iconSm),
+                                                strokeWidth = Spacing.hairline,
+                                            )
+                                            Spacer(Modifier.width(Spacing.xs))
+                                        }
+                                        Text(stringResource(R.string.chat_load_older_messages))
                                     }
-                                    Text(stringResource(R.string.chat_load_older_messages))
                                 }
                             }
-                        }
-                        // All messages - stable keys ensure only changed items recompose
-                        itemsIndexed(
-                            items = messageBlocks,
-                            key = { _, block ->
-                                when (block) {
-                                    is MessageBlock.UserBlock -> block.message.message.id
-                                    is MessageBlock.AssistantBlock -> block.messages.first().message.id
+                            // All messages - stable keys ensure only changed items recompose
+                            itemsIndexed(
+                                items = messageBlocks,
+                                key = { _, block ->
+                                    when (block) {
+                                        is MessageBlock.UserBlock -> block.message.message.id
+                                        is MessageBlock.AssistantBlock -> block.messages.first().message.id
+                                    }
+                                }
+                            ) { index, block ->
+                                val isCurrentMatch = scrollRestorationState.showSearch &&
+                                    scrollRestorationState.searchQuery.isNotBlank() &&
+                                    searchMatches
+                                        .getOrNull(scrollRestorationState.currentMatchIndex)
+                                        ?.blockIndex == index
+                                val highlight = if (isCurrentMatch) {
+                                    Modifier.background(LocalOpenCodeTheme.current.accent.copy(alpha = 0.08f))
+                                } else {
+                                    Modifier
+                                }
+                                Box(modifier = highlight) {
+                                    CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
+                                        MessageBlockView(
+                                            block = block,
+                                            onTextAnchor = { partId, offset ->
+                                                if (textOffsets[partId] != offset) textOffsets[partId] = offset
+                                            },
+                                            onToolApprove = { viewModel.respondToPermission(it, "once") },
+                                            onToolDeny = { viewModel.respondToPermission(it, "reject") },
+                                            onToolAlways = { viewModel.respondToPermission(it, "always") },
+                                            onOpenSubSession = onOpenSubSession,
+                                            onProviderAuthRequired = onProviderAuthRequired,
+                                            onCompact = viewModel::compactChat,
+                                            defaultToolWidgetState = defaultToolWidgetState,
+                                            pendingPermissionsByCallId = pendingPermissionsByCallId,
+                                            onRevert = { messageId -> showRevertDialog = messageId },
+                                            onForceSendQueued = { messageId -> viewModel.forceSendQueued(messageId) },
+                                        )
+                                    }
                                 }
                             }
-                        ) { index, block ->
-                            val isCurrentMatch = scrollRestorationState.showSearch &&
-                                scrollRestorationState.searchQuery.isNotBlank() &&
-                                searchMatches.getOrNull(scrollRestorationState.currentMatchIndex)?.blockIndex == index
-                            val highlight = if (isCurrentMatch) {
-                                Modifier.background(LocalOpenCodeTheme.current.accent.copy(alpha = 0.08f))
-                            } else {
-                                Modifier
+
+                            itemsIndexed(
+                                items = sessionPendingPermissions,
+                                key = { _, permission -> "pending_permission_${permission.id}" },
+                            ) { _, permission ->
+                                InlinePermissionPrompt(
+                                    permission = permission,
+                                    onAllow = { viewModel.respondToPermission(permission.id, "once") },
+                                    onAlways = { viewModel.respondToPermission(permission.id, "always") },
+                                    onReject = { viewModel.respondToPermission(permission.id, "reject") },
+                                    modifier = Modifier.padding(vertical = Spacing.xs),
+                                )
                             }
-                            Box(modifier = highlight) {
-                                CompositionLocalProvider(LocalChatMediaLoader provides viewModel.mediaLoader) {
-                                    MessageBlockView(
-                                        block = block,
-                                        onTextAnchor = { partId, offset ->
-                                            if (textOffsets[partId] != offset) textOffsets[partId] = offset
+                            pendingQuestion?.let { questionRequest ->
+                                item(key = "pending_question_${questionRequest.id}") {
+                                    InlineQuestionCard(
+                                        questionRequestId = questionRequest.id,
+                                        questionData = dev.blazelight.p4oc.domain.model.QuestionData(
+                                            questionRequest.questions
+                                        ),
+                                        onDismiss = { viewModel.dismissQuestion(questionRequest.id) },
+                                        onSubmit = { answers ->
+                                            viewModel.respondToQuestion(questionRequest.id, answers)
                                         },
-                                        onToolApprove = { viewModel.respondToPermission(it, "once") },
-                                        onToolDeny = { viewModel.respondToPermission(it, "reject") },
-                                        onToolAlways = { viewModel.respondToPermission(it, "always") },
-                                        onOpenSubSession = onOpenSubSession,
-                                        onProviderAuthRequired = onProviderAuthRequired,
-                                        onCompact = viewModel::compactChat,
-                                        defaultToolWidgetState = defaultToolWidgetState,
-                                        pendingPermissionsByCallId = pendingPermissionsByCallId,
-                                        onRevert = { messageId -> showRevertDialog = messageId },
-                                        onForceSendQueued = { messageId -> viewModel.forceSendQueued(messageId) },
+                                        modifier = Modifier.padding(vertical = Spacing.xs)
                                     )
                                 }
                             }
-                        }
 
-                        itemsIndexed(
-                            items = sessionPendingPermissions,
-                            key = { _, permission -> "pending_permission_${permission.id}" },
-                        ) { _, permission ->
-                            InlinePermissionPrompt(
-                                permission = permission,
-                                onAllow = { viewModel.respondToPermission(permission.id, "once") },
-                                onAlways = { viewModel.respondToPermission(permission.id, "always") },
-                                onReject = { viewModel.respondToPermission(permission.id, "reject") },
-                                modifier = Modifier.padding(vertical = Spacing.xs),
-                            )
-                        }
-
-                        pendingQuestion?.let { questionRequest ->
-                            item(key = "pending_question_${questionRequest.id}") {
-                                InlineQuestionCard(
-                                    questionRequestId = questionRequest.id,
-                                    questionData = dev.blazelight.p4oc.domain.model.QuestionData(
-                                        questionRequest.questions
-                                    ),
-                                    onDismiss = { viewModel.dismissQuestion(questionRequest.id) },
-                                    onSubmit = { answers ->
-                                        viewModel.respondToQuestion(questionRequest.id, answers)
-                                    },
-                                    modifier = Modifier.padding(vertical = Spacing.xs)
-                                )
+                            if (pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()) {
+                                item(key = "pending_forms_loading") {
+                                    InlineV2FormStatusCard(
+                                        message = stringResource(R.string.v2_form_checking_pending),
+                                        isLoading = true,
+                                        modifier = Modifier.padding(vertical = Spacing.xs),
+                                    )
+                                }
                             }
-                        }
-
-                        if (pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()) {
-                            item(key = "pending_forms_loading") {
-                                InlineV2FormStatusCard(
-                                    message = stringResource(R.string.v2_form_checking_pending),
-                                    isLoading = true,
+                            pendingV2Forms.error?.let { error ->
+                                item(key = "pending_forms_error") {
+                                    InlineV2FormStatusCard(
+                                        message = error,
+                                        isLoading = false,
+                                        onRetry = viewModel::refreshPendingForms,
+                                        modifier = Modifier.padding(vertical = Spacing.xs),
+                                    )
+                                }
+                            }
+                            itemsIndexed(
+                                items = pendingV2Forms.forms,
+                                key = { _, item -> "pending_v2_form_${item.id}" },
+                            ) { _, item ->
+                                InlineV2FormCard(
+                                    form = item.form,
+                                    isLoading = item.isLoading,
+                                    isSubmitting = item.isSubmitting,
+                                    error = item.error,
+                                    onSubmit = { answer -> viewModel.respondToForm(item.id, answer) },
+                                    onReject = { viewModel.rejectPendingForm(item.id) },
+                                    onRetry = { viewModel.retryPendingForm(item.id) },
                                     modifier = Modifier.padding(vertical = Spacing.xs),
                                 )
                             }
-                        }
-                        pendingV2Forms.error?.let { error ->
-                            item(key = "pending_forms_error") {
-                                InlineV2FormStatusCard(
-                                    message = error,
-                                    isLoading = false,
-                                    onRetry = viewModel::refreshPendingForms,
-                                    modifier = Modifier.padding(vertical = Spacing.xs),
-                                )
-                            }
-                        }
-                        itemsIndexed(
-                            items = pendingV2Forms.forms,
-                            key = { _, item -> "pending_v2_form_${item.id}" },
-                        ) { _, item ->
-                            InlineV2FormCard(
-                                form = item.form,
-                                isLoading = item.isLoading,
-                                isSubmitting = item.isSubmitting,
-                                error = item.error,
-                                onSubmit = { answer -> viewModel.respondToForm(item.id, answer) },
-                                onReject = { viewModel.rejectPendingForm(item.id) },
-                                onRetry = { viewModel.retryPendingForm(item.id) },
-                                modifier = Modifier.padding(vertical = Spacing.xs),
-                            )
                         }
                     }
                 }
@@ -1349,10 +1391,133 @@ private fun RunNoticeBanner(message: String) {
     }
 }
 
+/**
+ * Bottom composer region of [ChatScreen]: side-chat strip (main chat) or Main chat row (side-chat
+ * tab) sits above the rest of the composer content. Read-only subagent sessions render nothing.
+ * Extracted so Compose tests can exercise the composer gating and side-chat rows directly.
+ */
+@Composable
+@Suppress("FunctionNaming", "LongParameterList")
+internal fun ChatComposerPane(
+    isSubAgent: Boolean,
+    mainChat: MainChatRef?,
+    sideChats: List<SideChatInfo>,
+    onOpenSideChat: (String) -> Unit,
+    onCloseSideChat: (String) -> Unit,
+    onMoreSideChats: () -> Unit,
+    onOpenMainChat: (String) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (isSubAgent) return
+    Column(
+        modifier = Modifier
+            .imePadding()
+            .navigationBarsPadding(),
+    ) {
+        if (mainChat != null) {
+            MainChatRow(
+                mainChat = mainChat,
+                onOpen = { onOpenMainChat(mainChat.sessionId) },
+            )
+        } else {
+            SideChatStrip(
+                sideChats = sideChats,
+                onOpen = onOpenSideChat,
+                onClose = onCloseSideChat,
+                onMore = onMoreSideChats,
+            )
+        }
+        content()
+    }
+}
+
+/**
+ * Side-chat wiring for [ChatScreen]: collects open requests, renders the composer pane header and
+ * the Side chats picker, and routes open/close/reopen actions through the supplied adapters.
+ * Extracted so Compose tests can exercise the real wiring with fakes instead of Koin/voice setup.
+ */
+@Composable
+@Suppress("FunctionNaming", "LongParameterList", "LongMethod")
+internal fun ChatSideChatWiring(
+    isSubAgent: Boolean,
+    sideChats: List<SideChatInfo>,
+    mainChat: MainChatRef?,
+    openSideChatRequests: Flow<String>,
+    closeSideChat: (String) -> Unit,
+    reopenSideChat: (String) -> Unit,
+    onOpenSideChat: ((String) -> Unit)?,
+    onOpenMainChat: ((String) -> Unit)?,
+    onCloseSideChatTab: ((String) -> Unit)?,
+    showPicker: Boolean,
+    onShowPickerChange: (Boolean) -> Unit,
+    composerContent: @Composable ColumnScope.() -> Unit,
+) {
+    val currentOnOpenSideChat by rememberUpdatedState(onOpenSideChat)
+    LaunchedEffect(openSideChatRequests) {
+        openSideChatRequests.collect { sideChatId ->
+            currentOnOpenSideChat?.invoke(sideChatId)
+        }
+    }
+    ChatComposerPane(
+        isSubAgent = isSubAgent,
+        mainChat = mainChat,
+        sideChats = sideChats,
+        onOpenSideChat = { sideChatId ->
+            // Route row taps through the ViewModel so the side chat is marked open/active and the
+            // single request flow below performs navigation.
+            reopenSideChat(sideChatId)
+        },
+        onCloseSideChat = { sideChatId ->
+            closeSideChat(sideChatId)
+            onCloseSideChatTab?.invoke(sideChatId)
+        },
+        onMoreSideChats = { onShowPickerChange(true) },
+        onOpenMainChat = { mainSessionId -> onOpenMainChat?.invoke(mainSessionId) },
+        content = composerContent,
+    )
+    if (showPicker) {
+        SideChatPicker(
+            sideChats = sideChats,
+            onSelect = { sideChatId ->
+                // reopenSideChat emits on openSideChatRequests; the collector above is the single
+                // path to onOpenSideChat so a pick cannot open the side chat twice.
+                reopenSideChat(sideChatId)
+                onShowPickerChange(false)
+            },
+            onDismiss = { onShowPickerChange(false) },
+        )
+    }
+}
+
+/**
+ * Feeds the current chat's quote card and composer focus token from [ChatUiState] into the
+ * composer input. Extracted so Compose tests can exercise the real state -> ChatInputBar wiring
+ * without mounting the whole ChatScreen.
+ */
+@Composable
+@Suppress("FunctionNaming")
+internal fun ChatComposerQuoteWiring(
+    uiState: ChatUiState,
+    onRemoveQuote: () -> Unit,
+    content: @Composable (
+        quoteText: String,
+        quoteTruncated: Boolean,
+        onRemoveQuote: () -> Unit,
+        focusRequestId: Long,
+    ) -> Unit,
+) {
+    content(
+        uiState.quoteText,
+        uiState.quoteTruncated,
+        onRemoveQuote,
+        uiState.composerFocusRequestId,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("LongParameterList", "LongMethod", "FunctionNaming")
-private fun ChatTopBar(
+internal fun ChatTopBar(
     title: String,
     connectionState: ConnectionState,
     serverName: String,
@@ -1373,6 +1538,7 @@ private fun ChatTopBar(
     onMessageAgent: () -> Unit = {},
     onVoiceMode: () -> Unit = {},
     onCompact: () -> Unit = {},
+    onSideChats: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
     var showOverflow by remember { mutableStateOf(false) }
@@ -1489,6 +1655,14 @@ private fun ChatTopBar(
                             modifier = Modifier.testTag("chat_message_agent_action"),
                         )
                     }
+                    TuiDropdownMenuItem(
+                        text = stringResource(R.string.side_chats_menu),
+                        onClick = {
+                            showOverflow = false
+                            onSideChats()
+                        },
+                        modifier = Modifier.testTag("chat_side_chats_action"),
+                    )
                     TuiDropdownMenuItem(
                         text = "🎙 ${stringResource(R.string.voice_mode)}",
                         onClick = {

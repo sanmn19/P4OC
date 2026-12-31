@@ -36,6 +36,8 @@ interface SessionWorkspaceClient {
 
     suspend fun getSession(id: String): SessionDto
 
+    suspend fun getSessionChildren(id: String): List<SessionDto>
+
     suspend fun getSessionStatuses(directory: String?): Map<String, SessionStatusDto>
 
     suspend fun createSession(request: CreateSessionRequest): SessionDto

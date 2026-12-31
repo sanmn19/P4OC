@@ -6,6 +6,7 @@ import dev.blazelight.p4oc.core.datastore.SavedServer
 import dev.blazelight.p4oc.core.notification.NotificationDiagnostics
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.data.remote.dto.ProjectDto
+import dev.blazelight.p4oc.data.remote.dto.SessionDto
 import dev.blazelight.p4oc.data.remote.dto.SessionStatusDto
 import dev.blazelight.p4oc.domain.model.OpenCodeEvent
 import dev.blazelight.p4oc.domain.server.ScopedEvent
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
@@ -280,7 +283,7 @@ class ServerConnectionRegistry constructor(
         val dto = runCatching {
             connection.api.getSession(sessionId, directory, null)
         }.getOrNull() ?: return null
-        val parentId = dto.parentID ?: return null
+        val parentId = notificationParentId(dto) ?: return null
         return SessionParent(parentId, dto.title)
     }
 
@@ -548,6 +551,12 @@ data class TerminalTransport(
     val connection: Connection,
     val authClient: OkHttpClient,
 )
+
+/** Parent session id for subagent completion routing; side chats stay their own notification chat. */
+internal fun notificationParentId(dto: SessionDto): String? {
+    val isSidechat = (dto.metadata?.get("sidechat") as? JsonPrimitive)?.booleanOrNull == true
+    return dto.parentID?.takeUnless { isSidechat }
+}
 
 fun SavedServer.toServerRef(): ServerRef = ServerRef.fromEndpointKey(endpointKey, displayName)
 

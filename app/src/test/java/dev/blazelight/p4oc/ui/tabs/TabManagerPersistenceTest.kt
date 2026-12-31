@@ -564,7 +564,7 @@ class TabManagerPersistenceTest {
     }
 
     @Test
-    fun `unbound new chat route drops transient focus intent on save`() {
+    fun `new chat route binds session id and drops transient focus intent on save`() {
         val manager = TabManager()
         manager.createTab(
             startRoute = Screen.Chat.createRoute("new/session with space", focusInput = true),
@@ -576,7 +576,7 @@ class TabManagerPersistenceTest {
         val saved = manager.saveState()!!
 
         assertEquals("chat/new%2Fsession%20with%20space", saved.tabs.single().startRoute)
-        assertNull(saved.tabs.single().sessionId)
+        assertEquals("new/session with space", saved.tabs.single().sessionId)
 
         val restored = TabManager()
         val result = restored.restoreState(saved, server)
@@ -584,7 +584,7 @@ class TabManagerPersistenceTest {
         assertTrue(result is RestoreResult.Restored)
         val restoredTab = restored.tabs.value.single { !it.isPinnedHome }
         assertEquals("chat/new%2Fsession%20with%20space", restoredTab.startRoute)
-        assertNull(restoredTab.sessionId)
+        assertEquals("new/session with space", restoredTab.sessionId)
     }
 }
 

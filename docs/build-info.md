@@ -1,5 +1,15 @@
 # Build info
 
+## 0.20.0 (34)
+
+- Date: 2026-12-30 16:37 PST
+- Branch: feat/mobile-side-chats
+- Commit: ecb709d
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 40735983c6850585576a31ddc24dfa272f5d4506053cd22ca0d034dd0cfad109
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.20.0-sidechat-debug.apk
+- Debug SHA-256: cf3f18dd606b542ab5d5c63a7777c55d89b4ddefb733b23dafbd711bb80d7b3c
+
 ## 0.19.2 (33)
 
 - Date: 2026-12-29 23:45 PST

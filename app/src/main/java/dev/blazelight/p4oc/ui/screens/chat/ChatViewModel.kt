@@ -33,6 +33,7 @@ import dev.blazelight.p4oc.data.remote.mapper.TodoMapper
 import dev.blazelight.p4oc.data.session.SessionRepositoryImpl
 import dev.blazelight.p4oc.data.session.SessionUiState
 import dev.blazelight.p4oc.data.session.presence
+import dev.blazelight.p4oc.data.sidechat.SideChatState
 import dev.blazelight.p4oc.data.workspace.WorkspaceClient
 import dev.blazelight.p4oc.domain.model.*
 import dev.blazelight.p4oc.domain.server.affectsCatalogIn
@@ -68,6 +69,7 @@ class ChatViewModel constructor(
     private val uploadCoordinator: UploadCoordinator,
     private val settingsDataStore: SettingsDataStore,
     private val hapticFeedback: HapticFeedback,
+    private val sideChatState: SideChatState,
     private val modelSelectionCoordinator: ModelSelectionCoordinator = ModelSelectionCoordinator(),
     private val serverConnectionRegistry: ServerConnectionRegistry? = null,
     private val shareInbox: ShareInbox = ShareInbox(),
@@ -120,7 +122,9 @@ class ChatViewModel constructor(
     /** Child sessions of this chat, with live status and their latest assistant line. */
     val subagents: StateFlow<List<SubagentStatus>> = sessionRepository.state
         .flatMapLatest { state ->
-            val children = state.snapshot.sessions.values.filter { it.session.parentID == sessionId }
+            val children = state.snapshot.sessions.values.filter {
+                it.session.parentID == sessionId && it.session.isSubagent
+            }
             if (children.isEmpty()) {
                 flowOf(emptyList())
             } else {
@@ -343,7 +347,13 @@ class ChatViewModel constructor(
             )
 
     // --- Core state ---
-    private val _uiState = MutableStateFlow(ChatUiState(inputText = restoredInputText()))
+    private val _uiState = MutableStateFlow(
+        ChatUiState(
+            inputText = restoredInputText(),
+            quoteText = restoredQuoteText(),
+            quoteTruncated = restoredQuoteTruncated(),
+        )
+    )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
     private val _sessionMissing = MutableSharedFlow<Unit>(replay = 1)
     val sessionMissing: SharedFlow<Unit> = _sessionMissing.asSharedFlow()
@@ -409,6 +419,26 @@ class ChatViewModel constructor(
     )
     val supportsAgentMessaging: Boolean get() = workspaceClient.supportsAgentMessaging
 
+    private val sideChatManager = SideChatManager(
+        workspaceClient = workspaceClient,
+        sessionRepository = sessionRepository,
+        settingsDataStore = settingsDataStore,
+        sideChatState = sideChatState,
+        scope = viewModelScope,
+        sessionId = sessionId,
+        currentSelection = {
+            SideChatSelection(
+                agent = modelAgentManager.selectedAgent.value,
+                model = modelAgentManager.selectedModel.value,
+                variant = modelAgentManager.currentReasoningEffort(),
+            )
+        },
+    )
+    val sideChats: StateFlow<List<SideChatInfo>> = sideChatManager.sideChats
+    val mainChat: StateFlow<MainChatRef?> = sideChatManager.mainChat
+    private val _openSideChatRequests = MutableSharedFlow<String>(extraBufferCapacity = OPEN_SIDE_CHAT_BUFFER)
+    val openSideChatRequests: SharedFlow<String> = _openSideChatRequests.asSharedFlow()
+
     /** User-facing server name; follows renames in Settings without requiring a reconnect. */
     val serverName: StateFlow<String> = settingsDataStore.savedServers
         .map { servers ->
@@ -456,6 +486,13 @@ class ChatViewModel constructor(
     private val commandDispatchOwner = AtomicLong(NO_COMMAND_DISPATCH_OWNER)
     private var composerSubmissionGeneration = 0L
     private var pendingComposerSubmission: PendingComposerSubmission? = null
+    private var lastRegisteredSessionKey: RegisteredSessionKey? = null
+
+    private data class RegisteredSessionKey(
+        val id: String,
+        val isSidechat: Boolean,
+        val parentId: String?,
+    )
 
     private data class ComposerSubmission(
         val generation: Long,
@@ -618,6 +655,8 @@ class ChatViewModel constructor(
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_CONFLICT = 409
         private const val KEY_DRAFT_TEXT = "chat_draft_text"
+        private const val KEY_QUOTE_TEXT = "chat_quote_text"
+        private const val KEY_QUOTE_TRUNCATED = "chat_quote_truncated"
         private const val VOICE_MODEL_SUBSCRIPTION_MS = 5_000L
         private const val SERVER_NAME_SUBSCRIPTION_MS = 5_000L
         private const val SUBAGENT_PREVIEW_MESSAGES = 10
@@ -643,6 +682,9 @@ class ChatViewModel constructor(
         private const val COMMAND_REFUSED_WHILE_RUNNING_ERROR =
             "Wait for the current run to finish or stop it first."
         private const val NO_COMMAND_DISPATCH_OWNER = 0L
+        private const val OPEN_SIDE_CHAT_BUFFER = 16
+        private const val SIDE_CHAT_OPEN_FAILED_ERROR = "Could not open a side chat. Try again."
+        private const val SIDE_CHAT_SEND_FAILED_ERROR = "Could not send the side chat message. Try again."
 
         /**
          * Local command fallbacks used when the server catalog omits them or cannot be loaded.
@@ -660,10 +702,21 @@ class ChatViewModel constructor(
             Command(name = "help", source = CommandSource.BuiltIn),
             Command(name = "connect", source = CommandSource.BuiltIn),
             Command(name = "bug", source = CommandSource.BuiltIn),
+            Command(
+                name = "btw",
+                description = "Continue a side chat without adding to the main conversation",
+                source = CommandSource.BuiltIn,
+            ),
         )
     }
 
     private fun restoredInputText(): String = savedStateHandle.get<String>(KEY_DRAFT_TEXT).orEmpty()
+
+    private fun restoredQuoteText(): String =
+        normalizeQuoteSelection(savedStateHandle.get<String>(KEY_QUOTE_TEXT).orEmpty())
+
+    private fun restoredQuoteTruncated(): Boolean =
+        savedStateHandle.get<Boolean>(KEY_QUOTE_TRUNCATED) == true && restoredQuoteText().isNotEmpty()
 
     private fun restoredAttachedFiles(): List<SelectedFile> {
         val jsonString = savedStateHandle.get<String>(KEY_ATTACHED_FILES) ?: return emptyList()
@@ -688,6 +741,22 @@ class ChatViewModel constructor(
         }
     }
 
+    private fun persistQuoteText(text: String) {
+        if (text.isEmpty()) {
+            savedStateHandle.remove<String>(KEY_QUOTE_TEXT)
+        } else {
+            savedStateHandle[KEY_QUOTE_TEXT] = text
+        }
+    }
+
+    private fun persistQuoteTruncated(truncated: Boolean) {
+        if (truncated) {
+            savedStateHandle[KEY_QUOTE_TRUNCATED] = true
+        } else {
+            savedStateHandle.remove<Boolean>(KEY_QUOTE_TRUNCATED)
+        }
+    }
+
     private fun persistAttachedFiles(files: List<SelectedFile>) {
         if (files.isEmpty()) {
             savedStateHandle.remove<String>(KEY_ATTACHED_FILES)
@@ -708,6 +777,8 @@ class ChatViewModel constructor(
     }
 
     init {
+        consumePendingSideChatQuote()
+        consumePendingSideChatFocus()
         val restoredFiles = restoredAttachedFiles()
         if (restoredFiles.isNotEmpty()) filePickerManager.restoreAttachedFiles(restoredFiles)
         if (restoredFiles.isNotEmpty()) validateRestoredAttachments()
@@ -741,6 +812,8 @@ class ChatViewModel constructor(
         _isActiveTab.value = true
         _hasUnreadResponse.value = false
         _hasUnreadAgentMessage.value = false
+        consumePendingSideChatQuote()
+        consumePendingSideChatFocus()
         refreshPendingForms()
         refreshBackgroundProcesses()
     }
@@ -771,6 +844,91 @@ class ChatViewModel constructor(
         _uiState.update { it.copy(inputText = effectiveText) }
     }
 
+    fun setQuote(text: String) {
+        applyQuote(text)
+    }
+
+    private fun applyQuote(text: String, truncatedInput: Boolean? = null) {
+        val normalized = normalizeQuoteSelection(text)
+        val truncated = (truncatedInput == true || isQuoteTruncated(text)) && normalized.isNotEmpty()
+        persistQuoteText(normalized)
+        persistQuoteTruncated(truncated)
+        _uiState.update { it.copy(quoteText = normalized, quoteTruncated = truncated) }
+    }
+
+    fun removeQuote() {
+        persistQuoteText("")
+        persistQuoteTruncated(false)
+        _uiState.update { it.copy(quoteText = "", quoteTruncated = false) }
+    }
+
+    fun quoteInCurrentChat(text: String) {
+        setQuote(text)
+        requestComposerFocus()
+    }
+
+    fun quoteInSideChat(text: String) {
+        if (isCurrentSessionSideChat()) {
+            setQuote(text)
+            requestComposerFocus()
+            return
+        }
+        val quote = normalizeQuoteSelection(text)
+        if (quote.isEmpty()) return
+        val truncated = isQuoteTruncated(text)
+        viewModelScope.launch {
+            val target = sideChatManager.openOrCreateSideChat(quote, quoteTruncated = truncated).getOrNull()
+            if (target != null) {
+                _openSideChatRequests.emit(target.sessionId)
+            } else {
+                _uiState.update { it.copy(error = SIDE_CHAT_OPEN_FAILED_ERROR) }
+            }
+        }
+    }
+
+    fun reopenSideChat(sideChatId: String) {
+        sideChatManager.markSideChatOpen(sideChatId)
+        viewModelScope.launch { _openSideChatRequests.emit(sideChatId) }
+    }
+
+    fun closeSideChat(sideChatId: String) {
+        sideChatManager.closeSideChat(sideChatId)
+    }
+
+    private fun isCurrentSessionSideChat(): Boolean =
+        _uiState.value.session?.isSidechat == true ||
+            sideChatState.isSideChat(workspaceClient.workspace.server.endpointKey, sessionId)
+
+    private fun requestComposerFocus() {
+        _uiState.update { it.copy(composerFocusRequestId = it.composerFocusRequestId + 1) }
+    }
+
+    private fun consumePendingSideChatQuote() {
+        val pendingQuote = sideChatState.consumePendingQuoteEntry(
+            workspaceClient.workspace.server.endpointKey,
+            sessionId,
+        ) ?: return
+        if (pendingQuote.text.isBlank()) return
+        applyQuote(pendingQuote.text, pendingQuote.truncated)
+        requestComposerFocus()
+    }
+
+    private fun consumePendingSideChatFocus() {
+        val focusRequested = sideChatState.consumePendingInputFocus(
+            workspaceClient.workspace.server.endpointKey,
+            sessionId,
+        )
+        if (focusRequested) requestComposerFocus()
+    }
+
+    private fun registerLoadedSessionIfNeeded(session: Session?) {
+        if (session == null) return
+        val key = RegisteredSessionKey(session.id, session.isSidechat, session.parentID)
+        if (key == lastRegisteredSessionKey) return
+        lastRegisteredSessionKey = key
+        sideChatManager.registerLoadedSession(session)
+    }
+
     fun clearError() {
         _uiState.update { it.copy(error = null) }
     }
@@ -787,6 +945,7 @@ class ChatViewModel constructor(
                     modelAgentManager.applyServerSessionModel(result.data.model)
                     val session = SessionMapper.mapToDomain(result.data)
                     _uiState.update { it.copy(session = session) }
+                    registerLoadedSessionIfNeeded(session)
                     // Reload VCS now that we have the canonical session directory
                     loadVcsInfo()
                 }
@@ -895,7 +1054,10 @@ class ChatViewModel constructor(
 
     private fun observeEvents() {
         viewModelScope.launch {
-            repositorySessionState.collect { state -> applyRepositorySessionState(state) }
+            repositorySessionState.collect { state ->
+                applyRepositorySessionState(state)
+                registerLoadedSessionIfNeeded(state.session)
+            }
         }
     }
 
@@ -1019,16 +1181,20 @@ class ChatViewModel constructor(
 
     @Suppress("ReturnCount")
     fun sendMessage(): Boolean {
-        val input = _uiState.value.inputText
-        val text = input.trim()
+        val state = _uiState.value
+        val input = state.inputText
+        val quote = state.quoteText
+        val trimmedInput = input.trim()
+        val text = formatQuotedPrompt(quote, trimmedInput)
         val attachedFiles = filePickerManager.attachedFiles.value
         attachmentError(attachedFiles)?.let { message ->
             _uiState.update { it.copy(error = message) }
             return false
         }
         if (text.isEmpty() && attachedFiles.isEmpty()) return false
-        if (attachedFiles.isEmpty() && text.startsWith("/")) {
-            return sendSlashCommand(text, input)
+        // Slash commands only execute when no quote is staged; otherwise the typed text is literal.
+        if (attachedFiles.isEmpty() && quote.isBlank() && trimmedInput.startsWith("/")) {
+            return sendSlashCommand(trimmedInput, input)
         }
         if (attachedFiles.any { !it.available }) {
             _uiState.update { it.copy(error = UNAVAILABLE_ATTACHMENTS_ERROR) }
@@ -1085,6 +1251,10 @@ class ChatViewModel constructor(
         when (result) {
             is ApiResult.Success -> {
                 completeComposerSubmission(submission)
+                removeQuote()
+                if (isCurrentSessionSideChat()) {
+                    sideChatManager.requestTitleAfterFirstMessage(sessionId)
+                }
                 modelAgentManager.markComposerSelectionSent(selectedModel, selectedVariant)
                 sessionRepository.acceptEvent(
                     OpenCodeEvent.SessionStatusChanged(sessionId, SessionStatus.Busy),
@@ -1670,12 +1840,53 @@ class ChatViewModel constructor(
             "undo" -> undoSessionCommand(dispatchOwner, submittedDraft)
             "redo" -> redoSessionCommand(dispatchOwner, submittedDraft)
             "init" -> initializeSession(dispatchOwner, submittedDraft)
+            "btw" -> continueSideChatCommand(arguments, dispatchOwner, submittedDraft)
             else -> {
                 val submission = beginComposerSubmission(submittedDraft)
                 executeServerCommand(commandName, arguments, dispatchOwner, submission)
                 true
             }
         }
+    }
+
+    @Suppress("ReturnCount")
+    private fun continueSideChatCommand(
+        arguments: String,
+        dispatchOwner: Long,
+        submittedDraft: String?,
+    ): Boolean {
+        val submission = beginComposerSubmission(submittedDraft)
+        viewModelScope.launch {
+            try {
+                val target = sideChatManager.openOrCreateSideChat().getOrNull()
+                if (target == null) {
+                    val finished = finishCommandDispatch(dispatchOwner) {
+                        it.copy(isSending = false, error = SIDE_CHAT_OPEN_FAILED_ERROR)
+                    }
+                    if (finished) failComposerSubmission(submission)
+                    return@launch
+                }
+                if (arguments.isNotBlank()) {
+                    val sendResult = sideChatManager.sendToSideChat(target.sessionId, arguments)
+                    if (sendResult.isFailure) {
+                        if (target.created) sideChatManager.closeSideChat(target.sessionId)
+                        val finished = finishCommandDispatch(dispatchOwner) {
+                            it.copy(isSending = false, error = SIDE_CHAT_SEND_FAILED_ERROR)
+                        }
+                        if (finished) failComposerSubmission(submission)
+                        return@launch
+                    }
+                }
+                _openSideChatRequests.emit(target.sessionId)
+                val finished = finishCommandDispatch(dispatchOwner) {
+                    it.copy(isSending = false)
+                }
+                if (finished) completeComposerSubmission(submission)
+            } finally {
+                releaseCommandDispatch(dispatchOwner)
+            }
+        }
+        return true
     }
 
     @Suppress("ComplexCondition", "ReturnCount")
@@ -2246,7 +2457,11 @@ private fun mergeCommands(
 data class ChatUiState(
     val session: Session? = null,
     val inputText: String = "",
+    val quoteText: String = "",
+    val quoteTruncated: Boolean = false,
     val inputSyncGeneration: Long = 0,
+    /** Increments whenever a quote action asks the composer to take focus. */
+    val composerFocusRequestId: Long = 0,
     val isLoading: Boolean = false,
     val isLoadingOlderMessages: Boolean = false,
     val hasOlderMessages: Boolean = false,

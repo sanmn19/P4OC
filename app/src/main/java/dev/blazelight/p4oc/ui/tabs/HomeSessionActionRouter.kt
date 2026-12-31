@@ -148,25 +148,6 @@ internal fun TabManager.focusOrOpenWorkspaceRoute(
     }
 }
 
-/** Focuses the tab already showing this session in its own workspace, or opens a chat tab for it. */
-internal fun TabManager.focusOrOpenSessionTab(
-    serverRef: ServerRef,
-    workspaceKey: WorkspaceKey,
-    sessionId: String,
-) {
-    val existing = findSessionTab(serverRef = serverRef, workspaceKey = workspaceKey, sessionId = sessionId)
-    if (existing != null) {
-        focusTab(existing.id)
-    } else {
-        createTab(
-            startRoute = Screen.Chat.createRoute(sessionId),
-            workspaceKey = workspaceKey,
-            serverRef = serverRef,
-            focus = true,
-        )
-    }
-}
-
 private fun SessionPreview.actionKey(): String = "${serverRef.endpointKey}:${sessionId.value}"
 
 private fun <T> HomeSessionActionResult<T>.reportFailure(showMessage: (String) -> Unit) {

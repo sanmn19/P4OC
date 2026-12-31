@@ -16,4 +16,15 @@ class ScreenChatRouteTest {
             Screen.Chat.createRoute("session/one", focusInput = true),
         )
     }
+
+    @Test
+    fun `chat route codec extracts decoded session id and ignores query`() {
+        assertEquals("session/one", TabChatRouteCodec.chatSessionId("chat/session%2Fone"))
+        assertEquals(
+            "new/session with space",
+            TabChatRouteCodec.chatSessionId("chat/new%2Fsession%20with%20space?focusInput=true"),
+        )
+        assertEquals(null, TabChatRouteCodec.chatSessionId("sessions"))
+        assertEquals(null, TabChatRouteCodec.chatSessionId("chat/"))
+    }
 }

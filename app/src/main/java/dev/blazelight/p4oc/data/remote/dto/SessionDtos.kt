@@ -97,13 +97,17 @@ data class SessionStatusDto(
 @Serializable
 data class CreateSessionRequest(
     @SerialName("parentID") val parentID: String? = null,
-    val title: String? = null
+    val title: String? = null,
+    val metadata: JsonObject? = null,
+    val agent: String? = null,
+    val model: SessionModelDto? = null
 )
 
 @Serializable
 data class UpdateSessionRequest(
     val title: String? = null,
-    val archived: Boolean? = null
+    val archived: Boolean? = null,
+    val metadata: JsonObject? = null
 )
 
 @Serializable

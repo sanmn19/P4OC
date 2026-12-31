@@ -4,6 +4,7 @@ import dev.blazelight.p4oc.core.datastore.PersistedTab
 import dev.blazelight.p4oc.core.datastore.PersistedTabState
 import dev.blazelight.p4oc.core.datastore.PersistedWorkspaceKey
 import dev.blazelight.p4oc.core.notification.NotificationRoute
+import dev.blazelight.p4oc.data.sidechat.SideChatState
 import dev.blazelight.p4oc.domain.server.ServerRef
 import dev.blazelight.p4oc.domain.server.WorkspaceKey
 import dev.blazelight.p4oc.ui.navigation.Screen
@@ -27,7 +28,10 @@ import kotlinx.coroutines.flow.update
  * Compose/NavController references — those are created inside the
  * HorizontalPager page composition scope.
  */
-class TabManager {
+@Suppress("TooManyFunctions")
+class TabManager(
+    private val sideChatState: SideChatState? = null,
+) {
 
     private val _tabs = MutableStateFlow<List<TabInstance>>(emptyList())
     val tabs: StateFlow<List<TabInstance>> = _tabs.asStateFlow()
@@ -56,13 +60,23 @@ class TabManager {
         workspaceKey: WorkspaceKey,
         serverRef: ServerRef,
         focus: Boolean = true
-    ): TabInstance = addTab(
-        tab = TabInstance(
-            TabState(workspaceKey = workspaceKey, serverRef = serverRef),
-            startRoute = startRoute,
-        ),
-        focus = focus,
-    )
+    ): TabInstance {
+        val routeSessionId = TabChatRouteCodec.chatSessionId(startRoute)
+        val isSidechat = routeSessionId != null &&
+            sideChatState?.isSideChat(serverRef.endpointKey, routeSessionId) == true
+        return addTab(
+            tab = TabInstance(
+                TabState(
+                    sessionId = routeSessionId,
+                    sessionIsSidechat = isSidechat,
+                    workspaceKey = workspaceKey,
+                    serverRef = serverRef,
+                ),
+                startRoute = startRoute,
+            ),
+            focus = focus,
+        )
+    }
 
     private fun addTab(tab: TabInstance, focus: Boolean): TabInstance {
         val tabToAdd = if (tab.isPinnedHome) TabInstance.home() else tab
@@ -102,8 +116,10 @@ class TabManager {
         val tabIndex = currentTabs.indexOfFirst { it.id == tabId }
 
         if (tabIndex == -1) return
-        if (currentTabs[tabIndex].isPinnedHome) return
+        val closing = currentTabs[tabIndex]
+        if (closing.isPinnedHome) return
 
+        hideIfSideChat(closing)
         val isActive = _activeTabId.value == tabId
 
         // Remove the tab
@@ -166,6 +182,29 @@ class TabManager {
             it.sessionId == sessionId
     }
 
+    /** Focuses the tab already showing this session in its own workspace, or opens a chat tab for it. */
+    fun focusOrOpenSessionTab(
+        serverRef: ServerRef,
+        workspaceKey: WorkspaceKey,
+        sessionId: String,
+        focusInput: Boolean = false,
+    ): TabInstance {
+        val existing = findSessionTab(serverRef = serverRef, workspaceKey = workspaceKey, sessionId = sessionId)
+        if (existing != null) {
+            if (focusInput) {
+                sideChatState?.requestPendingInputFocus(serverRef.endpointKey, sessionId)
+            }
+            focusTab(existing.id)
+            return existing
+        }
+        return createTab(
+            startRoute = Screen.Chat.createRoute(sessionId, focusInput),
+            workspaceKey = workspaceKey,
+            serverRef = serverRef,
+            focus = true,
+        )
+    }
+
     /**
      * The tab already showing [route]'s chat, if any. Notification routes may carry the
      * server-global workspace (events without a directory), so a tab bound to the chat's real
@@ -188,11 +227,16 @@ class TabManager {
         serverRef?.endpointKey == route.serverRef.endpointKey &&
             (sessionId == route.sessionId || startRoute.substringBefore('?') == chatRoute)
 
-    fun updateTabSession(tabId: String, sessionId: String?, sessionTitle: String? = null) {
+    fun updateTabSession(
+        tabId: String,
+        sessionId: String?,
+        sessionTitle: String? = null,
+        isSidechat: Boolean = false,
+    ) {
         _tabs.update { tabs ->
             tabs.map { tab ->
                 if (tab.id == tabId) {
-                    tab.withSessionId(sessionId, sessionTitle)
+                    tab.withSessionId(sessionId, sessionTitle, isSidechat)
                 } else {
                     tab
                 }
@@ -202,10 +246,22 @@ class TabManager {
 
     /**
      * Clear a tab's session binding.
-     * Call when navigating away from a chat screen.
+     * Call when navigating away from a chat screen. Leaving a side-chat tab also closes/hides
+     * the side chat, matching the spec's back-to-close path.
      */
     fun clearTabSession(tabId: String) {
+        _tabs.value.firstOrNull { it.id == tabId }?.let(::hideIfSideChat)
         updateTabSession(tabId, null, null)
+    }
+
+    private fun hideIfSideChat(tab: TabInstance) {
+        val sessionId = tab.sessionId ?: return
+        val endpointKey = tab.serverRef?.endpointKey ?: return
+        val isSideChat = tab.sessionIsSidechat ||
+            sideChatState?.isSideChat(endpointKey, sessionId) == true
+        if (isSideChat) {
+            sideChatState?.hide(endpointKey, sessionId)
+        }
     }
 
     /**
@@ -278,11 +334,14 @@ class TabManager {
             val route = persisted.sessionId?.let { TabChatRouteCodec.chatRoute(it) }
                 ?: persisted.startRoute.takeIf { it.isNotBlank() }
                 ?: Screen.Sessions.route
+            val isSidechat = persisted.sessionId != null &&
+                sideChatState?.isSideChat(serverEndpointKey, persisted.sessionId) == true
             TabInstance(
                 state = TabState(
                     id = persisted.id,
                     sessionId = persisted.sessionId,
                     sessionTitle = persisted.sessionTitle,
+                    sessionIsSidechat = isSidechat,
                     workspaceKey = workspaceKey,
                     serverRef = serverRef,
                 ),

@@ -166,6 +166,8 @@ class ChatViewModelTest {
         every { settingsDataStore.voiceAssistantId } returns
             flowOf(dev.blazelight.p4oc.core.voice.VoiceAssistant.DEFAULT.id)
         every { settingsDataStore.visualSettings } returns flowOf(VisualSettings())
+        every { settingsDataStore.hiddenSideChats } returns flowOf(emptySet())
+        coEvery { settingsDataStore.setSideChatHidden(any(), any(), any()) } returns Unit
         coEvery { settingsDataStore.getComposerSelectionForSession(any(), any()) } returns null
         coEvery { settingsDataStore.setComposerSelectionForSession(any(), any(), any()) } returns Unit
         coEvery { settingsDataStore.addRecentModel(any()) } returns Unit
@@ -2170,6 +2172,10 @@ class ChatViewModelTest {
             settingsDataStore = settingsDataStore,
             hapticFeedback = hapticFeedback,
             serverConnectionRegistry = serverConnectionRegistry,
+            sideChatState = dev.blazelight.p4oc.data.sidechat.SideChatState(
+                settingsDataStore,
+                backgroundScope,
+            ),
         )
         viewModelStore.put("chat-${nextViewModelId++}", vm)
         advanceUntilIdle()

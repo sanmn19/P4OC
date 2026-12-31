@@ -325,6 +325,9 @@
     <string name="chat_action_stop">Stop session</string>
     <string name="chat_action_attach">Attach file</string>
     <string name="chat_action_remove_attachment">Remove file %1$s</string>
+    <string name="composer_quote_label">Quoted</string>
+    <string name="composer_quote_truncated">truncated at %1$d chars</string>
+    <string name="composer_quote_remove">Remove quote</string>
     <string name="chat_disabled_disconnected">Disconnected</string>
     <string name="chat_disabled_empty">Message is empty</string>
     <string name="chat_disabled_uploads_pending">Uploads need attention</string>
@@ -1277,4 +1280,19 @@
     <string name="live_connection_notification_fallback">Streaming updates in the background</string>
     <string name="live_connection_keep_alive">Live background connection</string>
     <string name="live_connection_keep_alive_desc">Keep streaming and notifications working while P4OC is minimized</string>
+
+    <string name="side_chat_label">side chat</string>
+    <string name="side_chat_title">Side chat</string>
+    <string name="side_chat_close_description">Close side chat</string>
+    <string name="side_chat_picker_close_description">Close side chats</string>
+    <string name="side_chat_more">+%1$d more side chats</string>
+    <string name="side_chat_open_label">open</string>
+    <string name="side_chat_closed_label">closed</string>
+    <string name="side_chats_menu">Side chats</string>
+    <string name="side_chats_empty">No side chats yet</string>
+    <string name="side_chats_empty_hint">Select text and choose Quote in side chat, or type /btw in the composer.</string>
+    <string name="main_chat_label">Main chat</string>
+    <string name="main_chat_row_label">main chat</string>
+    <string name="quote_action">Quote</string>
+    <string name="quote_in_side_chat_action">Quote in side chat</string>
 </resources>

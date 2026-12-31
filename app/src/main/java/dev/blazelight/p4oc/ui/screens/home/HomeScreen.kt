@@ -430,9 +430,10 @@ private val HomeSessions: LazyListScope.(
                     sessionActions = input.actions.sessionActions,
                     onResume = { input.actions.onResumeSession(session) },
                     onWorkspace = { input.onWorkspaceClick(input.summary.workspaceFor(session)) },
-                    subagentCount = children.size,
-                    subagentsExpanded = expanded,
-                    onToggleSubagents = if (children.isEmpty()) {
+                    childCount = children.size,
+                    hasSidechatChild = children.any { it.isSidechat },
+                    childrenExpanded = expanded,
+                    onToggleChildren = if (children.isEmpty()) {
                         null
                     } else {
                         {
@@ -834,9 +835,10 @@ private fun sessionRow(
     sessionActions: HomeSessionActions?,
     onResume: () -> Unit,
     onWorkspace: (() -> Unit)? = null,
-    subagentCount: Int = session.childCount,
-    subagentsExpanded: Boolean = false,
-    onToggleSubagents: (() -> Unit)? = null,
+    childCount: Int = session.childCount,
+    hasSidechatChild: Boolean = false,
+    childrenExpanded: Boolean = false,
+    onToggleChildren: (() -> Unit)? = null,
     indented: Boolean = false,
 ) {
     val theme = LocalOpenCodeTheme.current
@@ -890,13 +892,14 @@ private fun sessionRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = theme.textMuted,
                         )
-                        if (subagentCount > 0) {
+                        if (childCount > 0) {
+                            val childLabel = if (hasSidechatChild) "child" else "sub"
                             Text(
-                                "${if (subagentsExpanded) "▾" else "▸"} [$subagentCount sub]",
+                                "${if (childrenExpanded) "▾" else "▸"} [$childCount $childLabel]",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = theme.info,
-                                modifier = if (onToggleSubagents != null) {
-                                    Modifier.clickable(role = Role.Button, onClick = onToggleSubagents)
+                                modifier = if (onToggleChildren != null) {
+                                    Modifier.clickable(role = Role.Button, onClick = onToggleChildren)
                                 } else {
                                     Modifier
                                 },

@@ -1130,12 +1130,45 @@ class SessionRepositoryImpl(
         synchronized(recentlyResolvedQuestionIds) { recentlyResolvedQuestionIds.clear() }
     }
 
-    suspend fun createSession(title: String?): WorkspaceSession {
-        val dto = client.createSession(CreateSessionRequest(title = title))
+    suspend fun createSession(title: String?): WorkspaceSession =
+        createSession(CreateSessionRequest(title = title))
+
+    suspend fun createSession(request: CreateSessionRequest): WorkspaceSession {
+        val dto = client.createSession(request)
         val session = SessionMapper.mapToDomain(dto)
         val workspaceSession = workspaceSession(session)
         upsert(workspaceSession)
         return workspaceSession
+    }
+
+    /**
+     * Loads direct side-chat children of [mainId] from the server and merges them into the
+     * current snapshot. Root-only hydration does not return children, so side-chat tabs and the
+     * picker need this explicit refresh to keep existing server side chats discoverable.
+     */
+    suspend fun loadSideChats(mainId: String): List<WorkspaceSession> {
+        val children = client.getSessionChildren(mainId)
+            .map { workspaceSession(SessionMapper.mapToDomain(it)) }
+            .filter { it.session.parentID == mainId && it.session.isSidechat }
+        mergeSessions(children)
+        return children
+    }
+
+    private fun mergeSessions(sessions: List<WorkspaceSession>) {
+        if (sessions.isEmpty()) return
+        while (true) {
+            val current = _state.value
+            val snapshot = current.snapshot
+            val updated = snapshot.copy(
+                sessions = snapshot.sessions + sessions.associateBy { it.id.value },
+            )
+            val next = when (current) {
+                is RepoState.Hydrating -> current.copy(snapshot = updated)
+                is RepoState.Live -> RepoState.Live(updated)
+                is RepoState.Stale -> current.copy(snapshot = updated)
+            }
+            if (_state.compareAndSet(current, next)) return
+        }
     }
 
     suspend fun forkSession(id: SessionId): WorkspaceSession {

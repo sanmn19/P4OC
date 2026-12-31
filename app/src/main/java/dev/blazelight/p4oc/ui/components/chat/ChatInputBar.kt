@@ -1,5 +1,6 @@
 package dev.blazelight.p4oc.ui.components.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +14,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
@@ -44,15 +46,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import dev.blazelight.p4oc.R
 import dev.blazelight.p4oc.domain.model.Command
 import dev.blazelight.p4oc.ui.components.TuiLoadingIndicator
 import dev.blazelight.p4oc.ui.components.command.rememberResolvedCommandMetadata
+import dev.blazelight.p4oc.ui.screens.chat.MAX_QUOTE_CHARS
+import dev.blazelight.p4oc.ui.screens.chat.composerHasContent
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
 import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import dev.blazelight.p4oc.ui.theme.TuiCodeFontSize
+import dev.blazelight.p4oc.ui.theme.TuiShapes
 
 data class ModelOption(
     val key: String,
@@ -142,6 +148,7 @@ fun ChatInputBar(
     onRetryCommands: () -> Unit = {},
     onCommandSelected: (Command) -> Unit = {},
     requestFocus: Boolean = false,
+    focusRequestId: Long = 0,
     isActiveTab: Boolean = true,
     onComposerFocusChanged: (Boolean) -> Unit = {},
     promptHistory: List<String> = emptyList(),
@@ -153,6 +160,9 @@ fun ChatInputBar(
     voiceState: VoiceButtonState = VoiceButtonState.Hidden,
     onMicClick: () -> Unit = {},
     onMicLongPress: () -> Unit = {},
+    quoteText: String = "",
+    quoteTruncated: Boolean = false,
+    onRemoveQuote: () -> Unit = {},
 ) {
     val theme = LocalOpenCodeTheme.current
     val focusRequester = remember { FocusRequester() }
@@ -195,8 +205,19 @@ fun ChatInputBar(
         }
     }
 
+    // Quote actions bump focusRequestId to bring focus back to the composer. Zero is the
+    // default (no request), so only a new positive token triggers focus; the token is marked
+    // handled so rotation/tab changes do not re-focus an already-served request.
+    var handledFocusRequestId by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(focusRequestId, isActiveTab, isAttached) {
+        if (focusRequestId <= 0L || focusRequestId == handledFocusRequestId) return@LaunchedEffect
+        if (!isActiveTab || !isAttached) return@LaunchedEffect
+        focusRequester.requestFocus()
+        handledFocusRequestId = focusRequestId
+    }
+
     // Determine button state
-    val hasContent = currentText.isNotBlank() || attachedFiles.isNotEmpty()
+    val hasContent = composerHasContent(currentText, attachedFiles.size, quoteText)
     val canSubmit = hasContent && enabled && !isLoading && !submissionBlocked
     val loadingDescription = stringResource(R.string.cd_loading)
     val sendDescription = stringResource(R.string.chat_action_send)
@@ -217,8 +238,11 @@ fun ChatInputBar(
     }
     val resolvedCommands = rememberResolvedCommandMetadata(commands)
 
-    // Show slash commands popup when input starts with "/"
-    val showSlashCommands = currentText.startsWith("/") && !currentText.contains(" ")
+    // Show slash commands popup when input starts with "/". A staged quote makes the typed
+    // text literal prompt content, matching the ViewModel send path.
+    val showSlashCommands = quoteText.isBlank() &&
+        currentText.startsWith("/") &&
+        !currentText.contains(" ")
     val filteredCommands = remember(resolvedCommands, currentText) {
         val searchTerm = currentText.removePrefix("/").lowercase()
         val matches = if (searchTerm.isEmpty()) {
@@ -278,6 +302,10 @@ fun ChatInputBar(
             shape = RectangleShape
         ) {
             Column {
+                if (quoteText.isNotBlank()) {
+                    ComposerQuoteCard(quoteText, quoteTruncated, onRemoveQuote)
+                }
+
                 if (attachedFiles.isNotEmpty()) {
                     ComposerAttachmentRail(attachedFiles, workspaceDirectory, onRemoveAttachment)
                 }
@@ -491,6 +519,83 @@ fun ChatInputBar(
             )
         }
     }
+}
+
+/**
+ * Flat, removable preview of the text staged for quoting. Sits directly above the attachment
+ * rail / input row so the quote is visible without taking over the composer.
+ */
+@Composable
+@Suppress("FunctionNaming")
+private fun ComposerQuoteCard(
+    quoteText: String,
+    quoteTruncated: Boolean,
+    onRemoveQuote: () -> Unit,
+) {
+    val theme = LocalOpenCodeTheme.current
+    val label = stringResource(R.string.composer_quote_label)
+    val removeDescription = stringResource(R.string.composer_quote_remove)
+    Surface(
+        color = theme.backgroundPanel,
+        shape = TuiShapes.extraSmall,
+        border = BorderStroke(Sizing.strokeThin, theme.border),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+            .testTag("composer_quote"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Text(
+                text = label,
+                color = theme.accent,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            )
+            if (quoteTruncated) {
+                QuoteTruncationLabel()
+            }
+            Text(
+                text = quoteText,
+                color = theme.textMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onRemoveQuote,
+                modifier = Modifier
+                    .testTag("composer_quote_remove")
+                    .semantics { contentDescription = removeDescription },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = theme.textMuted,
+                    modifier = Modifier.size(Sizing.iconMd),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("FunctionNaming")
+private fun QuoteTruncationLabel() {
+    val theme = LocalOpenCodeTheme.current
+    Text(
+        text = stringResource(R.string.composer_quote_truncated, MAX_QUOTE_CHARS),
+        color = theme.warning,
+        maxLines = 1,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+        modifier = Modifier.testTag("composer_quote_truncated"),
+    )
 }
 
 enum class VoiceButtonState { Hidden, Idle, Preparing, Listening }

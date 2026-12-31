@@ -114,6 +114,13 @@ internal fun sessionComposerSelectionKey(workspace: Workspace, sessionId: String
     )
 )
 
+internal fun sideChatStateKey(endpointKey: String, sessionId: String): String = Json.encodeToString(
+    listOf(endpointKey, sessionId)
+)
+
+internal fun updatedHiddenSideChats(current: Set<String>, key: String, hidden: Boolean): Set<String> =
+    if (hidden) current + key else current - key
+
 internal const val MAX_LAST_UPLOAD_DIRECTORIES = 50
 
 internal fun decodeLastUploadDirectories(encoded: String?): Map<String, String> {
@@ -207,6 +214,7 @@ class SettingsDataStore constructor(
         private val KEY_RECENT_MODELS = stringPreferencesKey("recent_models")
         private val KEY_SESSION_AGENTS = stringPreferencesKey("session_agents")
         private val KEY_SESSION_COMPOSER_SELECTIONS = stringPreferencesKey("session_composer_selections_v1")
+        private val KEY_HIDDEN_SIDECHATS = stringSetPreferencesKey("hidden_sidechats_v1")
         private const val MAX_RECENT_MODELS = 10
 
         // Notification settings keys
@@ -855,6 +863,24 @@ class SettingsDataStore constructor(
                 prefs.remove(KEY_CHAT_LAST_UPLOAD_DIR_BY_WORKSPACE)
             } else {
                 prefs[KEY_CHAT_LAST_UPLOAD_DIR_BY_WORKSPACE] = json.encodeToString(updated)
+            }
+        }
+    }
+
+    // ── Side chats ──
+
+    val hiddenSideChats: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[KEY_HIDDEN_SIDECHATS] ?: emptySet()
+    }.distinctUntilChanged()
+
+    suspend fun setSideChatHidden(endpointKey: String, sessionId: String, hidden: Boolean) {
+        val key = sideChatStateKey(endpointKey, sessionId)
+        context.dataStore.edit { prefs ->
+            val updated = updatedHiddenSideChats(prefs[KEY_HIDDEN_SIDECHATS] ?: emptySet(), key, hidden)
+            if (updated.isEmpty()) {
+                prefs.remove(KEY_HIDDEN_SIDECHATS)
+            } else {
+                prefs[KEY_HIDDEN_SIDECHATS] = updated
             }
         }
     }

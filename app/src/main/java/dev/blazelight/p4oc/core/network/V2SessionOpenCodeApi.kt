@@ -76,16 +76,28 @@ internal class V2SessionOpenCodeApi(
         if (workspace != null) {
             unsupported("create session", "v2 sessions are created at a location, not a workspace")
         }
-        if (request.parentID != null) {
-            unsupported("create child session", "v2 session creation has no parentID; use forkSession")
-        }
 
         val body = buildJsonObject {
+            request.parentID?.let { put("parentID", it) }
             request.title?.let { put("title", it) }
-            put(
-                "location",
-                directory?.let { buildJsonObject { put("directory", it) } } ?: JsonNull,
-            )
+            request.metadata?.let { put("metadata", it) }
+            request.agent?.let { put("agent", it) }
+            request.model?.let { model ->
+                put(
+                    "model",
+                    buildJsonObject {
+                        put("id", model.id)
+                        put("providerID", model.providerID)
+                        model.variant?.let { put("variant", it) }
+                    },
+                )
+            }
+            if (request.parentID == null) {
+                put(
+                    "location",
+                    directory?.let { buildJsonObject { put("directory", it) } } ?: JsonNull,
+                )
+            }
         }
         val response = http.request("POST", "api/session", body = body)
         return mapper.toSessionDto(mapper.data(response, "create session"), directoryHint = directory)
@@ -109,14 +121,14 @@ internal class V2SessionOpenCodeApi(
         workspace: String?,
     ): SessionDto {
         if (request.archived != null) unsupported("update session", "v2 session archival is server-managed")
-        if (request.title == null) {
-            throw IOException("OpenCode v2 session update requires a title change")
+        if (request.title == null && request.metadata == null) {
+            throw IOException("OpenCode v2 session update requires a title or metadata change")
         }
-        http.request(
-            "PATCH",
-            sessionPath(id),
-            body = buildJsonObject { put("title", request.title) },
-        )
+        val body = buildJsonObject {
+            request.title?.let { put("title", it) }
+            request.metadata?.let { put("metadata", it) }
+        }
+        http.request("PATCH", sessionPath(id), body = body)
         return getSession(id, directory, workspace)
     }
 
@@ -139,8 +151,9 @@ internal class V2SessionOpenCodeApi(
         directory: String?,
         workspace: String?,
     ): List<SessionDto> {
+        if (workspace != null) unsupported("list session children", "v2 sessions are scoped by location")
         val parent = getSession(id, directory, workspace)
-        return listV2Sessions(directory = parent.directory).filter { it.parentID == id }
+        return listV2Sessions(directory = parent.directory, parentID = id)
     }
 
     override suspend fun getSessionStatuses(directory: String?, workspace: String?): Map<String, SessionStatusDto> {

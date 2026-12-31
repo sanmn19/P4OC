@@ -479,6 +479,9 @@ private data class SearchStatusVisual(
     val color: Color,
 )
 
+internal fun sessionTreeIsSubagent(depth: Int, session: Session): Boolean =
+    depth > 0 && !session.isSidechat
+
 private fun buildSessionTree(sessions: List<SessionWithProject>): List<SessionNode> {
     val sessionIds = sessions.map { it.session.id }.toSet()
     val childrenByParent = sessions
@@ -562,7 +565,7 @@ private fun SessionTreeNode(
             childCount = node.totalDescendants,
             isExpanded = isExpanded,
             onExpandToggle = if (hasChildren) { { onToggleExpand(session.id) } } else null,
-            isSubAgent = depth > 0
+            isSubAgent = sessionTreeIsSubagent(depth, session)
         )
 
         AnimatedVisibility(
