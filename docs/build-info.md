@@ -1,5 +1,15 @@
 # Build info
 
+## 0.22.4 (43)
+
+- Date: 2027-01-01 08:27 PST
+- Branch: build/0.22.4
+- Commit: 406a241
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: f8306d540fe5530ab4a1c79c81f59ed4262897ca76af0568b838ec949ad420d8
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.4-tab-switch-debug.apk
+- Debug SHA-256: e8c640253a49fd718ba2ace4ff87cec9adfd1a1fb8abba0a2262c555fa09868f
+
 ## 0.22.3 (42)
 
 - Date: 2026-12-31 20:19 PST
