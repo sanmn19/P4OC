@@ -517,6 +517,11 @@ fun ChatScreen(
         uiState.session?.id,
         saver = ChatScrollRestorationState.Saver
     ) { ChatScrollRestorationState() }
+    // A fresh list is positioned at its tail before it is composed for the first time, so the
+    // first open never lays out the oldest loaded message just to jump to the newest one.
+    var initialListPositioned by rememberSaveable(uiState.session?.id) {
+        mutableStateOf(scrollRestorationState.didInitialTailScroll)
+    }
     val messageBlocks = remember(messages, uiState.isBusy) { groupMessagesIntoBlocks(messages, uiState.isBusy) }
     val olderMessagesItemOffset = if (uiState.hasOlderMessages) 1 else 0
     // A streaming assistant is initially reported with all-zero token totals.
@@ -608,8 +613,10 @@ fun ChatScreen(
     } ?: 0
     val isBusy = uiState.isBusy
     val pendingQuestionId = pendingQuestion?.id
+    val showFormsLoadingCard = pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()
+    val showFormsErrorCard = pendingV2Forms.error != null
     val hasRenderableFormContent = pendingV2Forms.forms.isNotEmpty() ||
-        pendingV2Forms.isLoading || pendingV2Forms.error != null
+        showFormsLoadingCard || showFormsErrorCard
     val pendingFormVersion = buildString {
         append(pendingV2Forms.isLoading)
         append(pendingV2Forms.error != null)
@@ -623,8 +630,19 @@ fun ChatScreen(
     }
     val pendingPermissionCallIds = pendingPermissionsByCallId.keys
     val pendingPermissionVersion = pendingPermissionAttentionVersion(pendingPermissionCallIds)
-    val hasRenderableTail = !uiState.isLoading &&
-        (messages.isNotEmpty() || pendingQuestionId != null || hasRenderableFormContent)
+    val hasRenderableTailContent = messages.isNotEmpty() || pendingQuestionId != null ||
+        hasRenderableFormContent || sessionPendingPermissions.isNotEmpty()
+    val hasRenderableTail = !uiState.isLoading && hasRenderableTailContent
+    val trailingChatItems = sessionPendingPermissions.size +
+        (if (pendingQuestion != null) 1 else 0) +
+        (if (showFormsLoadingCard) 1 else 0) +
+        (if (showFormsErrorCard) 1 else 0) +
+        pendingV2Forms.forms.size
+    val tailItemIndex = chatListTailItemIndex(
+        olderItemCount = olderMessagesItemOffset,
+        messageBlockCount = messageBlocks.size,
+        trailingItemCount = trailingChatItems,
+    )
     var previouslyPendingPermissionCallIds by remember(uiState.session?.id) {
         mutableStateOf(emptySet<String>())
     }
@@ -695,14 +713,26 @@ fun ChatScreen(
         }
     }
 
-    // The loading screen hides the list; once the session content is visible, land at the tail.
-    LaunchedEffect(uiState.session?.id, uiState.isLoading, messageCount, pendingQuestionId, pendingFormVersion) {
+    // The loading screen hides the list until its initial scroll position is resolved. Requesting
+    // the tail position before the LazyColumn is first measured avoids rendering the oldest loaded
+    // message and then jumping to the tail.
+    LaunchedEffect(
+        uiState.session?.id,
+        uiState.isLoading,
+        messageCount,
+        pendingQuestionId,
+        pendingFormVersion,
+        tailItemIndex,
+        sessionPendingPermissions.size,
+    ) {
         when (scrollRestorationState.onContentReady(hasRenderableTail)) {
             InitialTailDecision.ScrollToTail -> {
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-                listState.scrollChatToBottom()
+                if (tailItemIndex >= 0) {
+                    listState.requestScrollToItem(tailItemIndex, Int.MAX_VALUE)
+                }
+                initialListPositioned = true
             }
-            InitialTailDecision.KeepRestoredPosition,
+            InitialTailDecision.KeepRestoredPosition -> initialListPositioned = true
             InitialTailDecision.NoContent -> Unit
         }
     }
@@ -987,7 +1017,7 @@ fun ChatScreen(
 
                 if (!hasContent && !uiState.isLoading) {
                     EmptyChatView(modifier = Modifier.align(Alignment.Center))
-                } else {
+                } else if (initialListPositioned) {
                     CompositionLocalProvider(
                         LocalQuoteSelectionActions provides quoteSelectionActions,
                         LocalMiniAgentHighlights provides miniAgentHighlightActions,
@@ -1086,7 +1116,7 @@ fun ChatScreen(
                                 }
                             }
 
-                            if (pendingV2Forms.isLoading && pendingV2Forms.forms.isEmpty()) {
+                            if (showFormsLoadingCard) {
                                 item(key = "pending_forms_loading") {
                                     InlineV2FormStatusCard(
                                         message = stringResource(R.string.v2_form_checking_pending),
@@ -1128,8 +1158,9 @@ fun ChatScreen(
                     addAll(uiState.loadingSteps)
                     if (isPickerLoading) add("Loading files")
                 }
+                val waitingForInitialPosition = hasContent && !initialListPositioned
                 val overlayPresentation = chatLoadingOverlay(
-                    isMessageLoading = uiState.isLoading,
+                    isMessageLoading = uiState.isLoading || waitingForInitialPosition,
                     hasActiveLoadSteps = activeLoadSteps.isNotEmpty(),
                     hasContent = hasContent,
                 )
@@ -1807,6 +1838,12 @@ private suspend fun LazyListState.scrollToMessageAnchor(
         partOffsets[partId]?.takeIf { it > 0 }?.let { scrollToItem(index, it) }
     }
 }
+
+internal fun chatListTailItemIndex(
+    olderItemCount: Int,
+    messageBlockCount: Int,
+    trailingItemCount: Int,
+): Int = olderItemCount + messageBlockCount + trailingItemCount - 1
 
 private suspend fun LazyListState.scrollChatToBottom() {
     val target = layoutInfo.totalItemsCount - 1

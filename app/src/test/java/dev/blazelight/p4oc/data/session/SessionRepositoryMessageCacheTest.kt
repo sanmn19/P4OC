@@ -96,6 +96,44 @@ class SessionRepositoryMessageCacheTest {
     }
 
     @Test
+    fun `loadMessages persists the fetched window before the lease is released`() = runTest {
+        val fake = FakeSessionMessageStore()
+        val fixture = repository(testScheduler, store = fake)
+        val api = fixture.api
+
+        coEvery { api.getMessages("s1", 100, null, "/test", null) } returns listOf(
+            assistantWrapper("m1", createdAt = 1L),
+            assistantWrapper("m2", createdAt = 2L),
+        )
+        val lease = fixture.repo.acquireSession(sessionId)
+
+        fixture.repo.loadMessages(sessionId, limit = 100)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("m1", "m2"),
+            fake.saved["s1"]?.messages?.map { it.message.id },
+        )
+        lease.close()
+    }
+
+    @Test
+    fun `streamed message updates are cached after the debounce while the lease is active`() = runTest {
+        val fake = FakeSessionMessageStore()
+        val fixture = repository(testScheduler, store = fake)
+
+        val lease = fixture.repo.acquireSession(sessionId)
+        fixture.repo.acceptEvent(OpenCodeEvent.MessageUpdated(assistantMessage("m1", createdAt = 1)))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("m1"),
+            fake.saved["s1"]?.messages?.map { it.message.id },
+        )
+        lease.close()
+    }
+
+    @Test
     fun `store load failure does not break the lease`() = runTest {
         val fixture = repository(
             testScheduler,

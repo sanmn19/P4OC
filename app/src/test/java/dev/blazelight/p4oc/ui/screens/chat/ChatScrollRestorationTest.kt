@@ -14,6 +14,13 @@ import org.junit.Test
 class ChatScrollRestorationTest {
 
     @Test
+    fun tailItemIndexCountsOlderRowBlocksAndTrailingCards() {
+        assertEquals(4, chatListTailItemIndex(olderItemCount = 1, messageBlockCount = 2, trailingItemCount = 2))
+        assertEquals(0, chatListTailItemIndex(olderItemCount = 0, messageBlockCount = 1, trailingItemCount = 0))
+        assertEquals(-1, chatListTailItemIndex(olderItemCount = 0, messageBlockCount = 0, trailingItemCount = 0))
+    }
+
+    @Test
     fun sameSessionRestoresAwayFromTailWithNewContentInsteadOfForcingTail() {
         val state = ChatScrollRestorationState()
 

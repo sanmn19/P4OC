@@ -1,13 +1,12 @@
 package dev.blazelight.p4oc
 
-import dev.blazelight.p4oc.core.datastore.SavedServer
+import dev.blazelight.p4oc.core.datastore.LaunchSettings
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.ui.navigation.Screen
-import io.mockk.every
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -36,28 +35,24 @@ class LaunchRoutingTest {
     }
 
     @Test
-    fun `load reads onboarding and saved servers and resolves`() = runTest {
+    fun `load reads one launch snapshot and resolves with saved servers`() = runTest {
         val store = mockk<SettingsDataStore>(relaxed = true)
-        every { store.onboardingCompleted } returns MutableStateFlow(false)
-        every { store.savedServers } returns MutableStateFlow(
-            listOf(
-                SavedServer(
-                    id = "s1",
-                    endpoint = "http://host:4096",
-                    endpointKey = "http://host:4096",
-                    displayName = "Host",
-                ),
-            ),
+        coEvery { store.readLaunchSettings() } returns LaunchSettings(
+            onboardingCompleted = false,
+            hasSavedServers = true,
         )
 
         assertEquals(Screen.Server.route, loadLaunchDestination(store))
+        coVerify(exactly = 1) { store.readLaunchSettings() }
     }
 
     @Test
     fun `fresh install loads Setup from persisted inputs`() = runTest {
         val store = mockk<SettingsDataStore>(relaxed = true)
-        every { store.onboardingCompleted } returns MutableStateFlow(false)
-        every { store.savedServers } returns MutableStateFlow(emptyList())
+        coEvery { store.readLaunchSettings() } returns LaunchSettings(
+            onboardingCompleted = false,
+            hasSavedServers = false,
+        )
 
         assertEquals(Screen.Setup.route, loadLaunchDestination(store))
     }
@@ -65,7 +60,7 @@ class LaunchRoutingTest {
     @Test
     fun `loadLaunchDestination falls back to Setup when the read throws`() = runTest {
         val store = mockk<SettingsDataStore>(relaxed = true)
-        every { store.onboardingCompleted } returns flow { throw java.io.IOException("corrupt prefs") }
+        coEvery { store.readLaunchSettings() } throws java.io.IOException("corrupt prefs")
 
         assertEquals(Screen.Setup.route, loadLaunchDestination(store))
     }
@@ -74,7 +69,7 @@ class LaunchRoutingTest {
     fun `loadLaunchDestination propagates coroutine cancellation`() = runTest {
         val store = mockk<SettingsDataStore>(relaxed = true)
         val cancelled = CancellationException("cancelled")
-        every { store.onboardingCompleted } returns flow { throw cancelled }
+        coEvery { store.readLaunchSettings() } coAnswers { throw cancelled }
 
         val thrown = try {
             loadLaunchDestination(store)
@@ -89,7 +84,7 @@ class LaunchRoutingTest {
     fun `loadLaunchDestination does not swallow fatal errors`() = runTest {
         val store = mockk<SettingsDataStore>(relaxed = true)
         val fatal = AssertionError("fatal")
-        every { store.onboardingCompleted } returns flow { throw fatal }
+        coEvery { store.readLaunchSettings() } coAnswers { throw fatal }
 
         val thrown = try {
             loadLaunchDestination(store)

@@ -53,6 +53,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,7 +65,7 @@ class SessionRepositoryImpl(
     private val messageMapper: MessageMapper? = null,
     private val messageStore: SessionMessageStore? = null,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val questionFetcher: (suspend () -> List<QuestionRequestDto>)? = null,
     /** This repository's own server's user workspace roots; statuses are hydrated for each. */
     private val userWorkspaceRoots: suspend () -> List<String> = { emptyList() },
@@ -141,6 +142,8 @@ class SessionRepositoryImpl(
     // limits. Held across capture, mutation+revision-bump, active-count checks, and replacement so
     // a lease release or SSE mutation cannot interleave and let a fetched window commit stale data.
     private val messageStateLock = Any()
+    private val cachePersistLock = Any()
+    private val cachePersistJobs = mutableMapOf<String, Job>()
 
     private enum class CommitOutcome { Committed, Inactive, Raced }
 
@@ -510,6 +513,9 @@ class SessionRepositoryImpl(
 
     private fun removeSessionLocally(sessionId: String) {
         removeSessionOwnership(sessionId)
+        synchronized(cachePersistLock) {
+            cachePersistJobs.remove(sessionId)?.cancel()
+        }
         synchronized(messageStateLock) {
             messageStates.remove(sessionId)?.value = emptyList()
             // Invalidate in-flight recovery before it can resurrect a deleted session.
@@ -731,6 +737,7 @@ class SessionRepositoryImpl(
             }
         } ?: return
         AppLog.w(TAG, "Post-reconnect recovery raced SSE repeatedly; merged fetched state for $sessionId")
+        scheduleCachePersist(sessionId, delayMs = CACHE_PERSIST_DEBOUNCE_MS)
         scope.launch {
             try {
                 reconcileLoadedPendingState(sessionId, loaded, leaseGeneration)
@@ -786,6 +793,7 @@ class SessionRepositoryImpl(
             .map { dto -> mapper.mapWrapperToDomain(dto) }
         val outcome = commitReplacementIfUnchanged(sessionId, attempt, loaded)
         if (outcome == CommitOutcome.Committed) {
+            scheduleCachePersist(sessionId, delayMs = CACHE_PERSIST_DEBOUNCE_MS)
             // The lease generation captured with the attempt is the ownership token: pending
             // reconciliation may only touch UI state while that lease lifetime is still current.
             reconcileLoadedPendingState(sessionId, loaded, attempt.leaseGeneration)
@@ -951,6 +959,9 @@ class SessionRepositoryImpl(
                 sessionUiStates.remove(sessionId)?.value = SessionUiState()
             }
         }
+        synchronized(cachePersistLock) {
+            cachePersistJobs.remove(sessionId)?.cancel()
+        }
         releasedMessages?.takeIf { it.isNotEmpty() }
             ?.let { messages -> persistCachedMessages(sessionId, messages, releasedLoadedLimit) }
     }
@@ -1033,7 +1044,8 @@ class SessionRepositoryImpl(
         val workspaceClient = client as? WorkspaceClient
             ?: error("Message loading requires WorkspaceClient")
         val mapper = messageMapper ?: error("Message loading requires MessageMapper")
-        val messages = workspaceClient.getMessages(sessionId.value, limit).map { dto -> mapper.mapWrapperToDomain(dto) }
+        val dtos = workspaceClient.getMessages(sessionId.value, limit)
+        val messages = withContext(dispatcher) { dtos.map { dto -> mapper.mapWrapperToDomain(dto) } }
         synchronized(messageStateLock) {
             mergeFetchedWindow(sessionId.value, messages)
             // Record the requested bound, not the count returned: the server may supply fewer
@@ -1041,6 +1053,9 @@ class SessionRepositoryImpl(
             // was actually loaded (largest successfully loaded history limit).
             sessionLoadedLimits[sessionId.value] = maxOf(sessionLoadedLimits[sessionId.value] ?: 0, limit)
             sessionRevisions[sessionId.value] = (sessionRevisions[sessionId.value] ?: 0L) + 1
+        }
+        if (messages.isNotEmpty()) {
+            scheduleCachePersist(sessionId.value, delayMs = 0L, replaceExisting = true)
         }
         // A question tool part loaded via REST (state=running) means a question is
         // pending that the live question.asked SSE event was missed for. Reconcile so
@@ -1093,6 +1108,10 @@ class SessionRepositoryImpl(
     }
 
     override fun close() {
+        synchronized(cachePersistLock) {
+            cachePersistJobs.values.forEach { it.cancel() }
+            cachePersistJobs.clear()
+        }
         projectRefreshJob?.cancel()
         locationRecoveryJob?.cancel()
         synchronized(hydrationTransitionLock) {
@@ -1430,14 +1449,14 @@ class SessionRepositoryImpl(
      * message-state lock: if an entry fetch or live SSE traffic already populated the session,
      * the cache loses. No revision bump and no network request.
      */
-    override suspend fun restoreCachedMessages(sessionId: SessionId): Boolean {
+    override suspend fun restoreCachedMessages(sessionId: SessionId): Boolean = withContext(dispatcher) {
         val cached = messageStore
             ?.runCatching { load(cacheServerKey, cacheWorkspaceKey, sessionId.value) }
             ?.getOrNull()
             ?.takeIf { persisted -> persisted.messages.isNotEmpty() }
-            ?: return false
+            ?: return@withContext false
         mergeCachedEntry(sessionId, cached)
-        return true
+        true
     }
 
     private fun mergeCachedEntry(sessionId: SessionId, cached: CachedSessionMessages) {
@@ -1461,6 +1480,49 @@ class SessionRepositoryImpl(
         }
     }
 
+    /**
+     * Debounced background cache write for an active lease. A pending write is reused while
+     * streaming so high-frequency part events do not spawn a save per token.
+     */
+    @Suppress("ReturnCount")
+    private fun scheduleCachePersist(
+        sessionId: String,
+        delayMs: Long = CACHE_PERSIST_DEBOUNCE_MS,
+        replaceExisting: Boolean = false,
+    ) {
+        if (messageStore == null) return
+        val active = synchronized(messageStateLock) {
+            (sessionConsumerCounts[sessionId] ?: 0) > 0 && sessionId !in recoveryInvalidatedSessions
+        }
+        if (!active) return
+        synchronized(cachePersistLock) {
+            val existing = cachePersistJobs[sessionId]
+            if (existing?.isActive == true && !replaceExisting) return
+            existing?.cancel()
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                if (delayMs > 0) delay(delayMs)
+                val snapshot = synchronized(messageStateLock) {
+                    val current = messageStates[sessionId]?.value
+                    if (current.isNullOrEmpty() || (sessionConsumerCounts[sessionId] ?: 0) <= 0) {
+                        null
+                    } else {
+                        current to sessionLoadedLimits[sessionId]
+                    }
+                }
+                if (snapshot != null) {
+                    persistCachedMessages(sessionId, snapshot.first, snapshot.second)
+                }
+                synchronized(cachePersistLock) {
+                    if (cachePersistJobs[sessionId] === coroutineContext[Job]) {
+                        cachePersistJobs.remove(sessionId)
+                    }
+                }
+            }
+            cachePersistJobs[sessionId] = job
+            job.start()
+        }
+    }
+
     /** Fire-and-forget cache write; failures are logged and never disturb the lifecycle. */
     private fun persistCachedMessages(
         sessionId: String,
@@ -1469,12 +1531,19 @@ class SessionRepositoryImpl(
     ) {
         val bound = loadedLimit ?: DEFAULT_MESSAGE_HISTORY_LIMIT
         val store = messageStore ?: return
-        val cleaned = messages.map { messageWithParts ->
-            messageWithParts.copy(
-                parts = messageWithParts.parts.map { part ->
-                    if (part is Part.Text && part.isStreaming) part.copy(isStreaming = false) else part
-                },
-            )
+        val hasStreamingText = messages.any { messageWithParts ->
+            messageWithParts.parts.any { part -> part is Part.Text && part.isStreaming }
+        }
+        val cleaned = if (hasStreamingText) {
+            messages.map { messageWithParts ->
+                messageWithParts.copy(
+                    parts = messageWithParts.parts.map { part ->
+                        if (part is Part.Text && part.isStreaming) part.copy(isStreaming = false) else part
+                    },
+                )
+            }
+        } else {
+            messages
         }
         val entry = CachedSessionMessages(
             messages = cleaned,
@@ -1501,6 +1570,7 @@ class SessionRepositoryImpl(
             messageState(sessionId).update(transform)
             sessionRevisions[sessionId] = (sessionRevisions[sessionId] ?: 0L) + 1
         }
+        scheduleCachePersist(sessionId)
     }
 
     private fun sessionUiStateFor(sessionId: String): MutableStateFlow<SessionUiState> = synchronized(sessionUiStates) {
@@ -1868,6 +1938,7 @@ class SessionRepositoryImpl(
         const val DEFAULT_MESSAGE_HISTORY_LIMIT = 100
         const val MESSAGE_RECOVERY_MAX_ATTEMPTS = 3
         const val MESSAGE_RECOVERY_RETRY_DELAY_MS = 200L
+        const val CACHE_PERSIST_DEBOUNCE_MS = 1_000L
     }
 }
 

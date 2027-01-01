@@ -20,7 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.rememberNavController
+import dev.blazelight.p4oc.core.datastore.LaunchSettings
 import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.log.AppLog
 import dev.blazelight.p4oc.core.log.CrashRecorder
@@ -46,7 +47,6 @@ import dev.blazelight.p4oc.ui.theme.PocketCodeTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.android.ext.android.inject
@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var startDestinationResolved = false
 
+    private var launchSettings = LaunchSettings()
+
     /** Interface scale baked into this activity instance's resources by [attachBaseContext]. */
     private var appliedInterfaceScale = InterfaceScale.DEFAULT_PERCENT
 
@@ -74,7 +76,15 @@ class MainActivity : ComponentActivity() {
      */
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        appliedInterfaceScale = readInterfaceScale()
+        // Resources must be configured before the window exists, so this one read blocks; it loads
+        // the whole launch snapshot once, and later DataStore flows reuse the same cached file.
+        launchSettings = try {
+            runBlocking { settingsDataStore.readLaunchSettings() }
+        } catch (e: IOException) {
+            AppLog.w(TAG, "Could not read launch settings; using defaults", e)
+            LaunchSettings()
+        }
+        appliedInterfaceScale = launchSettings.interfaceScale
         if (appliedInterfaceScale != InterfaceScale.DEFAULT_PERCENT) {
             applyOverrideConfiguration(
                 Configuration().apply {
@@ -87,19 +97,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Resources must be configured before the window exists, so this one read blocks; it is a
-    // single small preferences file that later launch-time reads then get from DataStore's cache.
-    private fun readInterfaceScale(): Int = try {
-        runBlocking { settingsDataStore.interfaceScale.first() }
-    } catch (e: IOException) {
-        AppLog.w(TAG, "Could not read interface scale; using default", e)
-        InterfaceScale.DEFAULT_PERCENT
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { !startDestinationResolved }
         super.onCreate(savedInstanceState)
+        startDestinationResolved = true
         applyIntent(intent)
 
         // Debug builds record uncaught crashes and surface the trace once on the next launch
@@ -107,12 +109,13 @@ class MainActivity : ComponentActivity() {
         val storedCrash = CrashRecorder.pendingCrash(this)
         CrashRecorder.consume(this)
 
+        val launch = launchSettings
         setContent {
-            val themeMode by settingsDataStore.themeMode.collectAsStateWithLifecycle(initialValue = "system")
+            val themeMode by settingsDataStore.themeMode.collectAsStateWithLifecycle(initialValue = launch.themeMode)
             val themeName by settingsDataStore.themeName.collectAsStateWithLifecycle(
-                initialValue = SettingsDataStore.DEFAULT_THEME_NAME
+                initialValue = launch.themeName
             )
-            val oledBlack by settingsDataStore.oledBlack.collectAsStateWithLifecycle(initialValue = false)
+            val oledBlack by settingsDataStore.oledBlack.collectAsStateWithLifecycle(initialValue = launch.oledBlack)
             val darkTheme = when (themeMode) {
                 "dark" -> true
                 "light" -> false
@@ -129,37 +132,31 @@ class MainActivity : ComponentActivity() {
                     }
                     // First launch (onboarding not completed) shows the first-run Setup
                     // screen; returning users with any saved server land on the Server connect
-                    // screen even offline. Resolved from persisted state before the NavGraph
-                    // composes, so the start destination is stable for the navigation back stack.
-                    val startDestination by produceState<String?>(initialValue = null) {
-                        try {
-                            value = loadLaunchDestination(settingsDataStore)
-                        } finally {
-                            startDestinationResolved = true
-                        }
+                    // screen even offline. Resolved from the launch snapshot before Compose
+                    // starts, so the start destination is stable for the navigation back stack.
+                    val destination = remember(launch) {
+                        resolveLaunchDestination(launch.onboardingCompleted, launch.hasSavedServers)
                     }
-                    startDestination?.let { destination ->
-                        // Use NavGraph for initial Server/Setup screens,
-                        // then MainTabScreen takes over after connection
-                        val navController = rememberNavController()
-                        NavGraph(
-                            navController = navController,
-                            startDestination = destination,
-                            pendingIntents = PendingIntents(
-                                notificationRoute = pendingNotificationRoute,
-                                onNotificationRouteConsumed = { route ->
-                                    if (pendingNotificationRoute.compareAndSet(route, null)) {
-                                        NotificationRouteCodec.clear(intent)
-                                    }
-                                },
-                                openLatestChat = pendingOpenLatestChat,
-                                onOpenLatestChatConsumed = {
-                                    pendingOpenLatestChat.value = false
-                                    intent.action = null
-                                },
-                            ),
-                        )
-                    }
+                    // Use NavGraph for initial Server/Setup screens,
+                    // then MainTabScreen takes over after connection
+                    val navController = rememberNavController()
+                    NavGraph(
+                        navController = navController,
+                        startDestination = destination,
+                        pendingIntents = PendingIntents(
+                            notificationRoute = pendingNotificationRoute,
+                            onNotificationRouteConsumed = { route ->
+                                if (pendingNotificationRoute.compareAndSet(route, null)) {
+                                    NotificationRouteCodec.clear(intent)
+                                }
+                            },
+                            openLatestChat = pendingOpenLatestChat,
+                            onOpenLatestChatConsumed = {
+                                pendingOpenLatestChat.value = false
+                                intent.action = null
+                            },
+                        ),
+                    )
                 }
             }
         }

@@ -173,6 +173,17 @@ internal fun pruneServerRouting(stored: String?, endpointKey: String): String? =
     encodeServerRouting(decodeServerRouting(stored) - endpointKey)
 
 @Suppress("LargeClass")
+/** One snapshot of the settings needed before the first activity frame is drawn. */
+data class LaunchSettings(
+    val interfaceScale: Int = InterfaceScale.DEFAULT_PERCENT,
+    val themeMode: String = SettingsDataStore.THEME_SYSTEM,
+    val themeName: String = SettingsDataStore.DEFAULT_THEME_NAME,
+    val oledBlack: Boolean = false,
+    val onboardingCompleted: Boolean = false,
+    val hasSavedServers: Boolean = false,
+)
+
+@Suppress("LargeClass")
 class SettingsDataStore constructor(
     private val context: Context,
     private val credentialStore: CredentialStore
@@ -317,6 +328,22 @@ class SettingsDataStore constructor(
     // throwing: this is read while the activity attaches, where a throw would crash every launch.
     private fun Preferences.interfaceScale(): Int =
         InterfaceScale.sanitize(asMap()[KEY_INTERFACE_SCALE] as? Int)
+
+    /**
+     * Reads interface scale, theme and launch routing from one preferences snapshot so cold start
+     * does not pay for several sequential DataStore subscriptions before the first frame.
+     */
+    suspend fun readLaunchSettings(): LaunchSettings {
+        val prefs = context.dataStore.data.first()
+        return LaunchSettings(
+            interfaceScale = prefs.interfaceScale(),
+            themeMode = prefs[KEY_THEME_MODE] ?: THEME_SYSTEM,
+            themeName = prefs[KEY_THEME_NAME] ?: DEFAULT_THEME_NAME,
+            oledBlack = prefs[KEY_OLED_BLACK] ?: false,
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            hasSavedServers = savedServersFromPreferences(prefs).isNotEmpty(),
+        )
+    }
 
     val voiceModelId: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_VOICE_MODEL] ?: dev.blazelight.p4oc.core.voice.WhisperModel.DEFAULT.id
