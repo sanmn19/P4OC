@@ -1149,7 +1149,7 @@ class SessionRepositoryImpl(
     suspend fun loadSideChats(mainId: String): List<WorkspaceSession> {
         val children = client.getSessionChildren(mainId)
             .map { workspaceSession(SessionMapper.mapToDomain(it)) }
-            .filter { it.session.parentID == mainId && it.session.isSidechat }
+            .filter { it.session.parentID == mainId && it.session.isSidechat && !it.session.isAskThread }
         mergeSessions(children)
         return children
     }

@@ -3,6 +3,7 @@ package dev.blazelight.p4oc.data.workspace
 import dev.blazelight.p4oc.data.remote.dto.CreateSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.ForkSessionRequest
 import dev.blazelight.p4oc.data.remote.dto.InitSessionRequest
+import dev.blazelight.p4oc.data.remote.dto.MessageWrapperDto
 import dev.blazelight.p4oc.data.remote.dto.PermissionDto
 import dev.blazelight.p4oc.data.remote.dto.PermissionV2RequestDto
 import dev.blazelight.p4oc.data.remote.dto.ProjectDto
@@ -57,6 +58,9 @@ interface SessionWorkspaceClient {
     suspend fun initSession(id: String, request: InitSessionRequest): Boolean
 
     suspend fun sendMessageAsync(sessionId: String, request: SendMessageRequest)
+
+    suspend fun getMessages(sessionId: String, limit: Int? = null): List<MessageWrapperDto> =
+        throw UnsupportedOperationException("Messages are not available for this workspace client")
 
     suspend fun listSessionPermissionsV2(sessionId: String): List<PermissionV2RequestDto> = emptyList()
 

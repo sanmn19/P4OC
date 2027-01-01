@@ -482,7 +482,8 @@ private data class SearchStatusVisual(
 internal fun sessionTreeIsSubagent(depth: Int, session: Session): Boolean =
     depth > 0 && !session.isSidechat
 
-private fun buildSessionTree(sessions: List<SessionWithProject>): List<SessionNode> {
+private fun buildSessionTree(allSessions: List<SessionWithProject>): List<SessionNode> {
+    val sessions = allSessions.filterNot { it.session.isAskThread }
     val sessionIds = sessions.map { it.session.id }.toSet()
     val childrenByParent = sessions
         .mapNotNull { swp -> swp.session.parentID?.let { parentId -> parentId to swp } }

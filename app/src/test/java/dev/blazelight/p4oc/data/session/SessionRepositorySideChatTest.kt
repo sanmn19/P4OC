@@ -108,8 +108,18 @@ class SessionRepositorySideChatTest {
         coEvery { client.createSession(any()) } returns main
         val metadata = JsonObject(mapOf("sidechat" to JsonPrimitive(true)))
         val side = sessionDto(id = "side-server", title = "From desktop", metadata = metadata)
+        val askThread = sessionDto(
+            id = "ask-1",
+            title = "Ask: hello",
+            metadata = JsonObject(
+                mapOf(
+                    "sidechat" to JsonPrimitive(true),
+                    "askThread" to JsonPrimitive(true),
+                ),
+            ),
+        )
         val subagent = sessionDto(id = "sub-1", title = "Subagent", metadata = null)
-        coEvery { client.getSessionChildren("main-1") } returns listOf(side, subagent)
+        coEvery { client.getSessionChildren("main-1") } returns listOf(side, askThread, subagent)
         val repository = SessionRepositoryImpl(
             client,
             dispatcher = StandardTestDispatcher(testScheduler),
@@ -123,6 +133,7 @@ class SessionRepositorySideChatTest {
         val sessions = repository.state.value.snapshot.sessions
         assertEquals("Main", sessions.getValue("main-1").session.title)
         assertTrue(sessions.getValue("side-server").session.isSidechat)
+        assertFalse(sessions.containsKey("ask-1"))
         assertFalse(sessions.containsKey("sub-1"))
     }
 }

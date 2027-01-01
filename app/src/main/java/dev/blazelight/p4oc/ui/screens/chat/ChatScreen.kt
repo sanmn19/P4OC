@@ -63,7 +63,9 @@ import dev.blazelight.p4oc.ui.components.chat.ChatJumpNavigationButtons
 import dev.blazelight.p4oc.ui.components.chat.FilePickerDialog
 import dev.blazelight.p4oc.ui.components.chat.InlinePermissionPrompt
 import dev.blazelight.p4oc.ui.components.chat.LocalChatMediaLoader
+import dev.blazelight.p4oc.ui.components.chat.LocalMiniAgentHighlights
 import dev.blazelight.p4oc.ui.components.chat.LocalQuoteSelectionActions
+import dev.blazelight.p4oc.ui.components.chat.MiniAgentHighlightActions
 import dev.blazelight.p4oc.ui.components.chat.ModelAgentSelectorBar
 import dev.blazelight.p4oc.ui.components.chat.PhoneAttachmentSheet
 import dev.blazelight.p4oc.ui.components.chat.QuoteSelectionActions
@@ -75,6 +77,7 @@ import dev.blazelight.p4oc.ui.components.form.InlineV2FormStatusCard
 import dev.blazelight.p4oc.ui.components.status.SessionStatusDot
 import dev.blazelight.p4oc.ui.components.todo.TodoTrackerSheet
 import dev.blazelight.p4oc.ui.components.toolwidgets.ToolWidgetState
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentHost
 import dev.blazelight.p4oc.ui.screens.files.upload.ContentResolverUploadSource
 import dev.blazelight.p4oc.ui.screens.files.upload.UploadProgressSheet
 import dev.blazelight.p4oc.ui.theme.LocalOpenCodeTheme
@@ -523,6 +526,14 @@ fun ChatScreen(
         QuoteSelectionActions(
             onQuote = viewModel::quoteInCurrentChat,
             onQuoteInSideChat = viewModel::quoteInSideChat,
+            onAsk = viewModel::askAboutSelection,
+        )
+    }
+    val miniAgentHighlights by viewModel.miniAgentHighlights.collectAsStateWithLifecycle()
+    val miniAgentHighlightActions = remember(viewModel, miniAgentHighlights) {
+        MiniAgentHighlightActions(
+            highlights = miniAgentHighlights,
+            onOpen = viewModel::openMiniAgentThread,
         )
     }
 
@@ -973,6 +984,7 @@ fun ChatScreen(
                 } else {
                     CompositionLocalProvider(
                         LocalQuoteSelectionActions provides quoteSelectionActions,
+                        LocalMiniAgentHighlights provides miniAgentHighlightActions,
                     ) {
                         LazyColumn(
                             state = listState,
@@ -1185,6 +1197,10 @@ fun ChatScreen(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = Spacing.xl, bottom = Spacing.md)
+                )
+                MiniAgentHost(
+                    viewModel = viewModel,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
         }

@@ -1,5 +1,48 @@
 # Build info
 
+## 0.22.3 (42)
+
+- Date: 2026-12-31 20:19 PST
+- Branch: main
+- Commit: 90e4455 (uncommitted mini-agent work + desktop ask-thread sync/refresh)
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/debug/app-debug.apk
+- SHA-256: 8a1da256eb421a6be0b7fb803c638a6b786bf7fab99517192470ebb1b4369a9c
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.3-ask-sync-debug.apk
+- Debug SHA-256: 8a1da256eb421a6be0b7fb803c638a6b786bf7fab99517192470ebb1b4369a9c
+
+## 0.22.2 (41)
+
+- Date: 2026-12-31 20:06 PST
+- Branch: main
+- Commit: 90e4455 (uncommitted mini-agent work + server ask-thread import)
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/debug/app-debug.apk
+- SHA-256: 13ee5251c16a4130f3a7ffe5e94de6c45e4710ad2304d21ad0af24553038dd61
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.2-ask-migration-debug.apk
+- Debug SHA-256: 13ee5251c16a4130f3a7ffe5e94de6c45e4710ad2304d21ad0af24553038dd61
+- Taildrop: sent to s-s23-ultra
+
+## 0.22.1 (40)
+
+- Date: 2026-12-31 18:59 PST
+- Branch: main
+- Commit: 90e4455 (uncommitted mini-agent work + solid mini-agent quote highlight)
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/debug/app-debug.apk
+- SHA-256: 4fe523a6b626620578ca61023ae96f5f3d9006978c8a1f3c822f2c0b65828df8
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.1-highlight-debug.apk
+- Debug SHA-256: 4fe523a6b626620578ca61023ae96f5f3d9006978c8a1f3c822f2c0b65828df8
+- Taildrop: sent to s-s23-ultra
+
+## 0.22.0 (39)
+
+- Date: 2026-12-31 18:26 PST
+- Branch: main
+- Commit: 90e4455 (uncommitted mini-agent work)
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/debug/app-debug.apk
+- SHA-256: 397cbc62e3a91e19fcbb5840a44ac9602b42cf32837d57552266de428bf753c8
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.0-mini-agent-debug.apk
+- Debug SHA-256: 397cbc62e3a91e19fcbb5840a44ac9602b42cf32837d57552266de428bf753c8
+- Taildrop: sent to s-s23-ultra
+
 ## 0.21.0 (38)
 
 - Date: 2026-12-31 15:10 PST

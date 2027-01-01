@@ -1,0 +1,80 @@
+Usually `d_k` isn't chosen in isolation. Researchers pick a model width `d_model`, depth, and head count, and `d_k` falls out — most commonly `d_k = d_model / h`. When it is varied independently, it's because of the trade-offs below.
+
+## 1. Parameter/compute budget
+
+For standard multi-head attention (MHA) with `h` heads of dimension `d_k`:
+
+```text
+Q, K, V widths = h · d_k  each
+If h · d_k = d_model:   attention params ≈ 4 d_model²  (W_Q, W_K, W_V, W_O)
+MLP params (4× expansion): ≈ 8 d_model²
+```
+
+So the standard recipe is:
+
+1. Pick target parameter count + compute → choose `d_model` and number of layers (scaling laws, aspect ratio).
+2. Choose a `head_dim` (`d_k`) in a known-good range, conventionally **64 or 128**.
+3. Set `h = d_model / d_k`.
+4. Keep `d_k = d_v`; often keep `d_model` a multiple of 128 for tensor cores.
+
+Examples:
+- ViT-B/16: d_model 768, 12 heads → d_k = 64
+- ViT-H/14: d_model 1280, 16 heads → d_k = 80
+- GPT-3 175B: d_model 12288, 96 heads → d_k = 128
+- Llama 3 8B: d_model 4096, 32 heads → d_k = 128
+- Llama 3 70B: d_model 8192, 64 heads → d_k = 128
+- Gemma 2 9B: decouples attention width from d_model and uses head_dim 256 (an example of deliberately choosing a larger head dim).
+
+## 2. Heads vs head size expressivity
+
+For a fixed total attention width `h · d_k = d_model`:
+
+| Choice | Effect |
+|---|---|
+| **More heads, smaller `d_k`** | More independent attention patterns/relations, but each head has a narrower subspace; heads become more redundant (many can be pruned) |
+| **Fewer heads, larger `d_k`** | Each head has more capacity to represent rich query-key matching, but fewer distinct attention patterns |
+
+Empirically head dims around 64–128 hit a sweet spot; very small heads limit per-head expressivity, very large heads don't provide proportional gains and may hurt optimization.
+
+## 3. Training stability
+
+Attention logits are `q·k / √d_k`. The variance of the dot product grows with `d_k`, so the `1/√d_k` scaling exists to keep logits O(1). Larger `d_k` → sharper attention, larger gradient variance, more risk of instability/entropy collapse. That's why large-head-dim models often add **QK normalization** (RMSNorm on q/k), logit soft-capping, or adjust init/LR. Long-context training amplifies this further (logits grow with sequence length).
+
+## 4. Inference cost and KV cache
+
+For decoding, the KV cache per token is:
+
+```text
+KV bytes per token = 2 (K and V) × n_layers × h_kv × d_k × dtype_bytes
+```
+
+- In MHA, `h_kv = h`; changing `d_k` at fixed `d_model` doesn't change total attention matmul FLOPs much (`4 · seq² · h · d_k = 4 · seq² · d_model`), but it **does** affect memory access and KV cache.
+- In **GQA/MQA**, only a few KV heads are kept (`h_kv < h`), so KV cache scales with `h_kv · d_k`. Here choosing smaller `d_k` or fewer `h_kv` directly buys longer context / bigger batches.
+- In **MLA** (DeepSeek-V2/V3 style), K/V are compressed into a low-rank latent vector — a different way to decouple KV memory from `h · d_k`.
+
+## 5. Hardware and parallelism constraints
+
+- FlashAttention/Tensor Core kernels are tuned for head dims like **64, 128, 256**; odd or very large head dims waste memory/tiles or fall back to slower paths.
+- Tensor parallelism splits heads across GPUs, so `h` must be divisible by TP degree; data-parallel/sequence-parallel setups want `d_model` and `d_k` multiples of 8/16/64.
+- Head dim also determines shared-memory/register pressure in fused attention kernels.
+
+## 6. Positional encoding
+
+- **RoPE** rotates pairs of features per head, so `d_k` must be **even**; its frequency schedule is defined over `d_k/2` pairs. Changing `d_k` changes the RoPE spectrum (base/frequency choices are tuned for it).
+- Learned absolute position embeddings (ViT) don't have this constraint, but attention resolution/head behavior still depends on `d_k`.
+
+## 7. Attention variant / architecture choice
+
+- **MHA:** `h` query heads and `h` KV heads, all width `d_k`.
+- **GQA/MQA:** `h` query heads but `h_kv` KV heads; `d_k` usually unchanged (128), KV heads reduced (e.g., Llama 3: 32 query heads, 8 KV heads → 4× less KV cache).
+- **MLA / compressed attention:** separate low-rank KV latent dimension, decoupled from query head dimension.
+- **Sparse/linear/hybrid attention** (DeepSeek DSA, Kimi Delta Attention in GLM-5.3-Flash, sliding-window attention): head dim is chosen together with state size/window size/kernel layout, so the "standard 64/128" rule is less binding.
+
+## 8. Empirical small-scale ablations
+
+Before committing to a 70B model, labs sweep `d_model`, depth, `h`, `d_k` at small scale and fit scaling laws / loss-vs-FLOPs curves. Common findings:
+- `head_dim = 128` is a robust default for LLM decoders; `64` for many ViT/vision encoders.
+- With total width fixed, **splitting into too many tiny heads hurts**; **one or a few huge heads also hurts**.
+- Attention width can be decoupled from `d_model` (e.g., Gemma 2's head_dim 256, or models where `h · d_k > d_model` with an output projection back to `d_model`) if ablations show gains worth the extra compute/KV cost.
+
+**Rule of thumb:** choose `d_model`/depth from compute and scaling laws → choose `d_k` from the 64–128 kernel/stability sweet spot (or larger with QK-norm) → set `h = d_model / d_k` → then reduce `h_kv` via GQA or compression for serving cost.

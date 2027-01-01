@@ -177,6 +177,7 @@ private fun UserMessage(
                 fileParts = content.fileParts,
                 isQueued = isQueued,
                 onForceSend = onForceSend,
+                anchorPrefix = "msg:${messageWithParts.message.id}:user",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = revertEndInset),
@@ -545,6 +546,7 @@ private fun UserMessageBody(
     fileParts: List<Part.File>,
     isQueued: Boolean,
     onForceSend: (() -> Unit)?,
+    anchorPrefix: String,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -562,7 +564,11 @@ private fun UserMessageBody(
             MessageTimestamp(createdAt, Modifier.testTag("user_message_time"))
         }
         if (text.isNotBlank()) {
-            StreamingMarkdown(text = text, modifier = Modifier.fillMaxWidth())
+            StreamingMarkdown(
+                text = text,
+                modifier = Modifier.fillMaxWidth(),
+                anchorPrefix = anchorPrefix,
+            )
         }
         if (fileParts.isNotEmpty()) {
             if (text.isNotBlank()) Spacer(Modifier.height(Spacing.sm))
@@ -616,7 +622,8 @@ private fun QueuedMessageFooter(onForceSend: (() -> Unit)?) {
 private fun TextPart(part: Part.Text) {
     StreamingMarkdown(
         text = part.text,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        anchorPrefix = "msg:${part.messageID}:part:${part.id}",
     )
 }
 
@@ -686,7 +693,8 @@ private fun ReasoningPart(part: Part.Reasoning) {
                 ) {
                     TertiaryStreamingMarkdown(
                         text = part.text,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        anchorPrefix = "msg:${part.messageID}:part:${part.id}",
                     )
                 }
             }

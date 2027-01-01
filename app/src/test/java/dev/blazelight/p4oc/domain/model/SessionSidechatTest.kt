@@ -39,6 +39,22 @@ class SessionSidechatTest {
     }
 
     @Test
+    fun `ask thread is a hidden side chat child and not a subagent`() {
+        val session = session(
+            parentID = "ses_main",
+            metadata = buildJsonObject {
+                put("sidechat", true)
+                put("askThread", true)
+            },
+        )
+
+        assertTrue(session.isSidechat)
+        assertTrue(session.isAskThread)
+        assertFalse(session.isSubagent)
+        assertFalse(session(parentID = "ses_main", metadata = buildJsonObject { put("sidechat", true) }).isAskThread)
+    }
+
+    @Test
     fun `child without metadata is a subagent`() {
         val session = session(parentID = "ses_main", metadata = null)
 

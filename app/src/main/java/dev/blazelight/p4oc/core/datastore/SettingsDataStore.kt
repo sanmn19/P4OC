@@ -232,6 +232,7 @@ class SettingsDataStore constructor(
         // Chat settings keys
         private val KEY_CHAT_ENTER_TO_SEND = booleanPreferencesKey("chat_enter_to_send")
         private val KEY_CHAT_LAST_UPLOAD_DIR_BY_WORKSPACE = stringPreferencesKey("chat_last_upload_dir_by_workspace")
+        private val KEY_MINI_AGENT_STATE = stringPreferencesKey("mini_agent_state_v1")
 
         // Connection settings keys
         private val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
@@ -874,6 +875,22 @@ class SettingsDataStore constructor(
                 prefs.remove(KEY_CHAT_LAST_UPLOAD_DIR_BY_WORKSPACE)
             } else {
                 prefs[KEY_CHAT_LAST_UPLOAD_DIR_BY_WORKSPACE] = json.encodeToString(updated)
+            }
+        }
+    }
+
+    // ── Mini agent ──
+
+    val miniAgentStateJson: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_MINI_AGENT_STATE]
+    }.distinctUntilChanged()
+
+    suspend fun updateMiniAgentStateJson(value: String?) {
+        context.dataStore.edit { prefs ->
+            if (value.isNullOrEmpty()) {
+                prefs.remove(KEY_MINI_AGENT_STATE)
+            } else {
+                prefs[KEY_MINI_AGENT_STATE] = value
             }
         }
     }

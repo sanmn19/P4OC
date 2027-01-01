@@ -132,7 +132,7 @@ private fun buildSessionPreviews(
     repositories: List<ScopedHomeRepositoryState>,
     userWorkspaces: UserWorkspaceState,
 ): List<SessionPreview> = repositories.flatMap { scoped ->
-    val sessions = scoped.state.snapshot.sessions.values
+    val sessions = scoped.state.snapshot.sessions.values.filterNot { it.session.isAskThread }
     val childCounts = sessions.mapNotNull { it.session.parentID }
         .groupingBy { it }
         .eachCount()
