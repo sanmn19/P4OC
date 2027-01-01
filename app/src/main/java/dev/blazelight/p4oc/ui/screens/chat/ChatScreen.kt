@@ -85,7 +85,9 @@ import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import dev.blazelight.p4oc.ui.workspace.LocalWorkspaceLabels
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
@@ -185,7 +187,7 @@ fun ChatScreen(
     onOpenSideChat: ((String) -> Unit)? = null,
     onOpenMainChat: ((String) -> Unit)? = null,
     onCloseSideChatTab: ((String) -> Unit)? = null,
-    isActiveTab: Boolean = true,
+    isActiveTab: () -> Boolean = { true },
     requestInitialInputFocus: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -295,9 +297,7 @@ fun ChatScreen(
         R.string.voice_mode_needs_sherpa
     }
     val voiceState by voiceController.state.collectAsStateWithLifecycle()
-    val ttsSpeaker = remember {
-        dev.blazelight.p4oc.core.voice.SystemTtsSpeaker(context.applicationContext)
-    }
+    val ttsSpeaker: dev.blazelight.p4oc.core.voice.TtsSpeaker = koinInject()
     val settingsDataStore: dev.blazelight.p4oc.core.datastore.SettingsDataStore = koinInject()
     val speakerModelStore: dev.blazelight.p4oc.core.voice.SpeakerModelStore = koinInject()
     val isolation by settingsDataStore.voiceIsolation.collectAsStateWithLifecycle(
@@ -332,7 +332,7 @@ fun ChatScreen(
         },
     )
     val voiceModeScope = rememberCoroutineScope()
-    val voiceCue = remember { dev.blazelight.p4oc.core.voice.SystemVoiceCue() }
+    val voiceCue: dev.blazelight.p4oc.core.voice.VoiceCue = koinInject()
     val voiceMode = remember(voiceModeScope, voiceAssistant) {
         dev.blazelight.p4oc.core.voice.VoiceModeController(
             scope = voiceModeScope,
@@ -362,8 +362,6 @@ fun ChatScreen(
     DisposableEffect(Unit) {
         onDispose {
             voiceMode.stop()
-            ttsSpeaker.stop()
-            voiceCue.release()
             // Voice mode's fork is disposable; drop it instead of leaving it in the session tree.
             viewModel.releaseVoiceSideChatAsync()
             whisperController.release()
@@ -424,13 +422,15 @@ fun ChatScreen(
     val handoffSessionId by dev.blazelight.p4oc.core.voice.VoiceModeHandoff.requested
         .collectAsStateWithLifecycle()
     val currentStartVoiceMode by rememberUpdatedState(startVoiceMode)
-    LaunchedEffect(handoffSessionId, uiState.session?.id, isActiveTab) {
+    LaunchedEffect(handoffSessionId, uiState.session?.id) {
         val sessionId = uiState.session?.id ?: return@LaunchedEffect
-        if (isActiveTab &&
-            dev.blazelight.p4oc.core.voice.VoiceModeHandoff.consume(sessionId)
-        ) {
-            currentStartVoiceMode()
-        }
+        snapshotFlow { isActiveTab() }
+            .filter { it }
+            .collect {
+                if (dev.blazelight.p4oc.core.voice.VoiceModeHandoff.consume(sessionId)) {
+                    currentStartVoiceMode()
+                }
+            }
     }
 
     // Notify parent when session is loaded
@@ -450,28 +450,34 @@ fun ChatScreen(
         onConnectionStateChanged?.invoke(sessionConnectionState)
     }
 
-    // Mark as read when tab becomes active
-    LaunchedEffect(isActiveTab) {
-        if (isActiveTab) {
-            viewModel.markAsRead()
-        } else {
-            viewModel.markInactive()
-        }
+    // Mark as read when the tab becomes active. markAsRead() also refreshes pending forms and
+    // background processes once, so activation does not issue duplicate network refreshes.
+    LaunchedEffect(viewModel) {
+        snapshotFlow { isActiveTab() }
+            .distinctUntilChanged()
+            .collect { active ->
+                if (active) {
+                    viewModel.markAsRead()
+                } else {
+                    viewModel.markInactive()
+                    voiceController.cancel()
+                    if (voiceMode.isActive) {
+                        voiceMode.stop()
+                        viewModel.releaseVoiceSideChatAsync()
+                    }
+                }
+            }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, isActiveTab) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && isActiveTab) {
+            if (event == Lifecycle.Event.ON_RESUME && isActiveTab()) {
                 viewModel.refreshPendingForms()
                 viewModel.refreshBackgroundProcesses()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (isActiveTab && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            viewModel.refreshPendingForms()
-            viewModel.refreshBackgroundProcesses()
-        }
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 

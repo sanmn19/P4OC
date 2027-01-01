@@ -130,7 +130,7 @@ fun TabNavHost(
     onNewTerminalTab: () -> Unit = {},
     onCloseTab: () -> Unit = {},
     onCloseSideChatTab: (String) -> Unit = {},
-    isActiveTab: Boolean = true,
+    isActiveTab: () -> Boolean = { true },
     startRoute: String = Screen.Sessions.route,
     workspaceOwner: WorkspaceRepositoryOwner,
     serverRef: ServerRef,
