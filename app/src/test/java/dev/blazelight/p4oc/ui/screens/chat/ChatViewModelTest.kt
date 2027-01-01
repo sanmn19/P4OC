@@ -83,6 +83,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -2095,6 +2096,35 @@ class ChatViewModelTest {
         assertFalse(pending.isLoading)
         assertEquals(listOf("newest-form"), pending.forms.map(PendingV2FormUi::id))
         assertEquals(newestForm, pending.forms.single().form)
+    }
+
+    @Test
+    fun refreshPendingForms_rechecksEmptyListWithoutLoadingFlicker() = runTest {
+        val v2Api = mockk<V2WorkspaceOpenCodeApi>(relaxed = true)
+        val formsApi = mockk<V2Forms>()
+        every { v2Api.forms } returns formsApi
+        workspaceClient = WorkspaceClient(
+            workspace = workspaceClient.workspace,
+            generation = workspaceClient.generation,
+            apiProvider = ActiveServerApiProvider { _, _ -> v2Api },
+            connectionState = workspaceClient.connectionState,
+        )
+        coEvery { formsApi.listSessionForms("session-1", "/test") } returns emptyList()
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        val states = mutableListOf<PendingV2FormsUiState>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.pendingV2Forms.collect { states += it }
+        }
+
+        vm.refreshPendingForms()
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertTrue(vm.pendingV2Forms.value.hasChecked)
+        assertFalse(vm.pendingV2Forms.value.isLoading)
+        assertTrue(states.none(PendingV2FormsUiState::isLoading))
     }
 
     @Test

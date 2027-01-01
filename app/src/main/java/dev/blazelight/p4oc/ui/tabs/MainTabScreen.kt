@@ -111,8 +111,6 @@ import dev.blazelight.p4oc.core.voice.MoonshineModelStore
 import dev.blazelight.p4oc.core.voice.MoonshineVoiceController
 import dev.blazelight.p4oc.core.voice.SherpaModelStore
 import dev.blazelight.p4oc.core.voice.SherpaVoiceController
-import dev.blazelight.p4oc.core.voice.SystemTtsSpeaker
-import dev.blazelight.p4oc.core.voice.SystemVoiceCue
 import dev.blazelight.p4oc.core.voice.VoiceAssistant
 import dev.blazelight.p4oc.core.voice.VoiceController
 import dev.blazelight.p4oc.core.voice.VoiceModeHandoff
@@ -704,7 +702,6 @@ private data class MainTabContentParams(
     val uiState: StartWorkUiState,
     val tabMaps: TabStateMaps,
     val tabs: List<TabInstance>,
-    val activeTabId: String?,
     val savedServers: List<SavedServer>,
     val savedServerViews: List<SavedServerView>,
     val scopedConnectionStates: Map<String, ConnectionState>,
@@ -891,8 +888,8 @@ private fun mainTabRestoreEffect(
 private fun mainTabPersistEffect(
     deps: MainTabDeps,
     tabs: List<TabInstance>,
-    activeTabId: String?,
 ) {
+    val activeTabId by deps.tabManager.activeTabId.collectAsStateWithLifecycle()
     LaunchedEffect(tabs, activeTabId) {
         deps.settingsDataStore.setPersistedTabState(deps.tabManager.saveState())
     }
@@ -990,10 +987,11 @@ private fun reconcileWorkspaceOwner(
 
 @Composable
 private fun mainTabPresenceCollection(
+    deps: MainTabDeps,
     tabs: List<TabInstance>,
-    activeTabId: String?,
     tabMaps: TabStateMaps,
 ) {
+    val activeTabId by deps.tabManager.activeTabId.collectAsStateWithLifecycle()
     tabs.forEach { tab ->
         val sessionId = tab.sessionId
         val workspaceOwner = tabMaps.workspaceOwners[tab.id]
@@ -1292,7 +1290,6 @@ object MainTabScreen {
         mainTabForegroundEffect(deps.serverConnectionRegistry, lifecycleOwner)
 
         val tabs by deps.tabManager.tabs.collectAsStateWithLifecycle()
-        val activeTabId by deps.tabManager.activeTabId.collectAsStateWithLifecycle()
         val showTabWarning by deps.tabManager.showTabWarning.collectAsStateWithLifecycle()
         val savedServers by deps.settingsDataStore.savedServers.collectAsStateWithLifecycle(
             initialValue = emptyList(),
@@ -1382,7 +1379,7 @@ object MainTabScreen {
 
         mainTabRestoreEffect(deps, savedServers, uiState)
         savedServerConnectionEffect(deps.serverConnectionRegistry, savedServers)
-        mainTabPersistEffect(deps, tabs, activeTabId)
+        mainTabPersistEffect(deps, tabs)
         mainTabWorkspaceOwnersEffect(
             deps,
             tabs,
@@ -1390,7 +1387,7 @@ object MainTabScreen {
             scopedConnectionStates,
             tabMaps.workspaceOwners,
         )
-        mainTabPresenceCollection(tabs, activeTabId, tabMaps)
+        mainTabPresenceCollection(deps, tabs, tabMaps)
 
         val distinctWorkspaceOwners = tabMaps.workspaceOwners.values
             .distinctBy { it.workspace.server.endpointKey to it.workspace.key }
@@ -1445,13 +1442,12 @@ object MainTabScreen {
             uiState = uiState,
             tabMaps = tabMaps,
             tabs = tabs,
-            activeTabId = activeTabId,
             savedServers = savedServers,
             savedServerViews = savedServerViews,
             scopedConnectionStates = scopedConnectionStates,
             homeRepositoryStates = homeRepositoryStates,
             closeTab = { id ->
-                if (id == activeTabId) releasePageFocus()
+                if (id == deps.tabManager.activeTabId.value) releasePageFocus()
                 closeTab(id)
             },
             savedServerExists = savedServerExists,
@@ -1488,15 +1484,16 @@ private fun mainTabScaffold(
     modifier: Modifier,
 ) {
     val theme = LocalOpenCodeTheme.current
+    val activeTabId by params.deps.tabManager.activeTabId.collectAsStateWithLifecycle()
     val tabTitleLabels = rememberTabTitleLabels()
     val tabTitles = getTitlesForTabs(params.tabs, tabTitleLabels, params.workspaceLabels)
     val tabIcons = params.tabs.associate { it.id to getIconForTab(it) }
     val pagerState = rememberPagerState(
-        initialPage = params.tabs.indexOfFirst { it.id == params.activeTabId }.coerceAtLeast(0),
+        initialPage = params.tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0),
         pageCount = { params.tabs.size },
     )
-    LaunchedEffect(params.activeTabId, params.tabs.size) {
-        val index = params.tabs.indexOfFirst { it.id == params.activeTabId }
+    LaunchedEffect(activeTabId, params.tabs.size) {
+        val index = params.tabs.indexOfFirst { it.id == activeTabId }
         if (index >= 0 && pagerState.currentPage != index) {
             releasePageFocus()
             pagerState.animateScrollToPage(index)
@@ -1504,7 +1501,9 @@ private fun mainTabScaffold(
     }
     LaunchedEffect(pagerState.settledPage) {
         params.tabs.getOrNull(pagerState.settledPage)?.let { tab ->
-            if (tab.id != params.activeTabId) params.deps.tabManager.focusTab(tab.id)
+            if (tab.id != params.deps.tabManager.activeTabId.value) {
+                params.deps.tabManager.focusTab(tab.id)
+            }
         }
     }
     Scaffold(
@@ -1519,12 +1518,12 @@ private fun mainTabScaffold(
         ) {
             TabBar(
                 tabs = params.tabs,
-                activeTabId = params.activeTabId,
+                activeTabId = activeTabId,
                 tabTitles = tabTitles,
                 tabIcons = tabIcons,
                 tabConnectionStates = params.tabMaps.connectionStates,
                 onTabClick = { id ->
-                    if (id != params.activeTabId) releasePageFocus()
+                    if (id != activeTabId) releasePageFocus()
                     params.deps.tabManager.focusTab(id)
                 },
                 onTabClose = params.closeTab,
@@ -1561,7 +1560,8 @@ private fun ColumnScope.mainTabPager(
         state = pagerState,
         modifier = Modifier.weight(1f),
         key = { params.tabs.getOrNull(it)?.id ?: it.toString() },
-        beyondViewportPageCount = 0,
+        // Keep every tab's page composed so switching tabs never tears down and rebuilds ChatScreen.
+        beyondViewportPageCount = params.tabs.size,
     ) { pageIndex ->
         params.tabs.getOrNull(pageIndex)?.let { tab ->
             saveableStateHolder.SaveableStateProvider(tab.id) {
@@ -1586,14 +1586,21 @@ private fun mainTabPageContent(
             params.tabMaps.routes[tab.id] = Screen.Terminal.createRoute(ptyId)
         }
     }
-    val isActive = tab.id == params.activeTabId
+    // Do not read the active tab in this composition: each page observes activation through a
+    // stable lambda inside its own effects so switching tabs does not recompose every page.
+    val activeTabState = params.deps.tabManager.activeTabId.collectAsStateWithLifecycle()
+    val isActiveTab: () -> Boolean = remember(activeTabState, tab.id) {
+        {
+            activeTabState.value == tab.id
+        }
+    }
     val workspaceOwner = params.tabMaps.workspaceOwners[tab.id]
     // Display names for screens inside tabs (Files, chat picker, sessions, projects); never routing.
     CompositionLocalProvider(LocalWorkspaceLabels provides params.workspaceLabels) {
         if (tab.isPinnedHome) {
             mainTabHomeContent(params, homeRepositoryStates)
         } else if (workspaceOwner != null) {
-            mainTabTabNavHostContent(params, tab, navController, isActive, workspaceOwner)
+            mainTabTabNavHostContent(params, tab, navController, isActiveTab, workspaceOwner)
         } else {
             mainTabEmptyContent(params, tab)
         }
@@ -1660,7 +1667,7 @@ private fun mainTabTabNavHostContent(
     params: MainTabContentParams,
     tab: TabInstance,
     navController: NavHostController,
-    isActive: Boolean,
+    isActiveTab: () -> Boolean,
     workspaceOwner: WorkspaceRepositoryOwner,
 ) {
     val serverRef = tab.serverRef ?: return
@@ -1698,7 +1705,7 @@ private fun mainTabTabNavHostContent(
                 openStartWorkPicker(params.uiState, StartWorkAction.Terminal)
             }
         },
-        isActiveTab = isActive,
+        isActiveTab = isActiveTab,
         onConnectionStateChanged = { state -> tab.updateConnectionState(state) },
         modifier = Modifier.fillMaxSize(),
     )
@@ -2246,8 +2253,8 @@ private fun globalVoiceHost(
             SherpaVoiceController(sherpaModelStore)
         }
     }
-    val tts = remember { SystemTtsSpeaker(context.applicationContext) }
-    val cue = remember { SystemVoiceCue() }
+    val tts: dev.blazelight.p4oc.core.voice.TtsSpeaker = koinInject()
+    val cue: dev.blazelight.p4oc.core.voice.VoiceCue = koinInject()
     val actions = remember(tabMaps, tabManager) { globalVoiceActions(tabMaps, tabManager) }
     val controller = remember(stt) { GlobalVoiceController(scope, stt, tts, cue, actions) }
     val state by controller.state.collectAsStateWithLifecycle()

@@ -1668,7 +1668,7 @@ class ChatViewModel constructor(
         pendingV2FormsRefreshJob = viewModelScope.launch {
             var refreshAgain: Boolean
             do {
-                _pendingV2Forms.update { it.copy(isLoading = true, error = null) }
+                markPendingFormsRefreshing()
                 when (val result = safeApiCall { workspaceClient.listPendingForms(sessionId) }) {
                     is ApiResult.Success -> {
                         val summaries = result.data.orEmpty()
@@ -1678,6 +1678,7 @@ class ChatViewModel constructor(
                             val previous = current.forms.associateBy(PendingV2FormUi::id)
                             current.copy(
                                 isLoading = false,
+                                hasChecked = true,
                                 error = if (hasForeignForm) {
                                     "The server returned a form for a different chat. Refresh to try again."
                                 } else {
@@ -1703,6 +1704,7 @@ class ChatViewModel constructor(
                         _pendingV2Forms.update {
                             it.copy(
                                 isLoading = false,
+                                hasChecked = true,
                                 error = "Could not check for pending forms. Check the connection and try again.",
                             )
                         }
@@ -1711,6 +1713,17 @@ class ChatViewModel constructor(
                 refreshAgain = pendingV2FormsRefreshRequested
                 pendingV2FormsRefreshRequested = false
             } while (refreshAgain)
+        }
+    }
+
+    /** Re-checking an already-completed empty state must not flash a loading card on activation. */
+    private fun markPendingFormsRefreshing() {
+        _pendingV2Forms.update { current ->
+            if (current.hasChecked && current.forms.isEmpty() && current.error == null) {
+                current
+            } else {
+                current.copy(isLoading = true, error = null)
+            }
         }
     }
 
@@ -2573,6 +2586,8 @@ data class PendingV2FormsUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val forms: List<PendingV2FormUi> = emptyList(),
+    /** True after at least one completed check, so later refreshes do not flash a loading card. */
+    val hasChecked: Boolean = false,
 )
 
 data class PendingV2FormUi(

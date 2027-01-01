@@ -80,6 +80,12 @@ val appModule = module {
     single { dev.blazelight.p4oc.core.voice.MoonshineModelStore(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.SpeakerModelStore(androidContext()) }
     single { dev.blazelight.p4oc.core.voice.VoiceEnroller(get()) }
+    single<dev.blazelight.p4oc.core.voice.TtsSpeaker> {
+        dev.blazelight.p4oc.core.voice.SystemTtsSpeaker(androidContext())
+    }
+    single<dev.blazelight.p4oc.core.voice.VoiceCue> {
+        dev.blazelight.p4oc.core.voice.SystemVoiceCue()
+    }
     single { dev.blazelight.p4oc.core.share.ShareInbox() }
     single<dev.blazelight.p4oc.ui.screens.files.upload.UploadSource> {
         dev.blazelight.p4oc.ui.screens.files.upload.ContentResolverUploadSource(

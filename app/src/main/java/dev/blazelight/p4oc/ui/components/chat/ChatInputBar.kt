@@ -61,6 +61,7 @@ import dev.blazelight.p4oc.ui.theme.Sizing
 import dev.blazelight.p4oc.ui.theme.Spacing
 import dev.blazelight.p4oc.ui.theme.TuiCodeFontSize
 import dev.blazelight.p4oc.ui.theme.TuiShapes
+import kotlinx.coroutines.flow.first
 
 data class ModelOption(
     val key: String,
@@ -151,7 +152,7 @@ fun ChatInputBar(
     onCommandSelected: (Command) -> Unit = {},
     requestFocus: Boolean = false,
     focusRequestId: Long = 0,
-    isActiveTab: Boolean = true,
+    isActiveTab: () -> Boolean = { true },
     onComposerFocusChanged: (Boolean) -> Unit = {},
     promptHistory: List<String> = emptyList(),
     promptHistorySessionId: String? = null,
@@ -207,8 +208,11 @@ fun ChatInputBar(
     // the FocusRequester attachment invariant, so a request issued here cannot be deferred to a
     // later reconnect solely because the composer was disabled. Consumption happens only in
     // onFocusChanged after focus is actually observed.
-    LaunchedEffect(requestFocus, isActiveTab, isAttached, initialFocusState.isConsumed) {
-        if (initialFocusState.shouldAttempt(requestFocus, isActiveTab) && isAttached) {
+    LaunchedEffect(requestFocus, isAttached) {
+        if (!requestFocus || initialFocusState.isConsumed) return@LaunchedEffect
+        snapshotFlow { isActiveTab() }
+            .first { it }
+        if (initialFocusState.shouldAttempt(requestFocus, true) && isAttached) {
             focusRequester.requestFocus()
         }
     }
@@ -217,9 +221,10 @@ fun ChatInputBar(
     // default (no request), so only a new positive token triggers focus; the token is marked
     // handled so rotation/tab changes do not re-focus an already-served request.
     var handledFocusRequestId by rememberSaveable { mutableStateOf(0L) }
-    LaunchedEffect(focusRequestId, isActiveTab, isAttached) {
+    LaunchedEffect(focusRequestId, isAttached) {
         if (focusRequestId <= 0L || focusRequestId == handledFocusRequestId) return@LaunchedEffect
-        if (!isActiveTab || !isAttached) return@LaunchedEffect
+        if (!isAttached) return@LaunchedEffect
+        snapshotFlow { isActiveTab() }.first { it }
         focusRequester.requestFocus()
         handledFocusRequestId = focusRequestId
     }
@@ -390,7 +395,7 @@ fun ChatInputBar(
                                     // observed and the request is still eligible. A manual focus
                                     // satisfying a pending initial request consumes it too.
                                     val shouldConsumeInitialFocus = focusState.isFocused &&
-                                        initialFocusState.shouldAttempt(requestFocus, isActiveTab)
+                                        initialFocusState.shouldAttempt(requestFocus, isActiveTab())
                                     if (shouldConsumeInitialFocus) {
                                         initialFocusState.markConsumed()
                                     }
