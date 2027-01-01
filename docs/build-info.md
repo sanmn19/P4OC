@@ -1,5 +1,15 @@
 # Build info
 
+## 0.22.5 (44)
+
+- Date: 2027-01-01 09:38 PST
+- Branch: build/0.22.5
+- Commit: b78b83b
+- APK: /Users/sanmn19/Code/OpenCode Mobile/P4OC/app/build/outputs/apk/githubRelease/app-githubRelease.apk
+- SHA-256: 5fc4c9c339a9d64a50debe725957d93b005c9eec80d2fdbcdc1bb6459a970443
+- Taildrop debug APK: /Users/sanmn19/Downloads/p4oc-0.22.5-first-load-debug.apk
+- Debug SHA-256: 3f7c5ea6d55020820befc9b4961c1c328eef9bcfb2afd40e558238c82d959d01
+
 ## 0.22.4 (43)
 
 - Date: 2027-01-01 08:27 PST
