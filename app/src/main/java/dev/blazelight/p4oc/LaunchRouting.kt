@@ -4,7 +4,6 @@ import dev.blazelight.p4oc.core.datastore.SettingsDataStore
 import dev.blazelight.p4oc.core.log.AppLog
 import dev.blazelight.p4oc.ui.navigation.Screen
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 
 /**
  * The cold-start destination is stable for the navigation back stack and is derived from persisted
@@ -26,9 +25,8 @@ internal fun resolveLaunchDestination(onboardingCompleted: Boolean, hasSavedServ
  */
 internal suspend fun loadLaunchDestination(settingsDataStore: SettingsDataStore): String {
     val decision = runCatching {
-        val onboardingCompleted = settingsDataStore.onboardingCompleted.first()
-        val hasSavedServers = settingsDataStore.savedServers.first().isNotEmpty()
-        resolveLaunchDestination(onboardingCompleted, hasSavedServers)
+        val launch = settingsDataStore.readLaunchSettings()
+        resolveLaunchDestination(launch.onboardingCompleted, launch.hasSavedServers)
     }
     return decision.getOrElse { error ->
         // Coroutine cancellation and fatal JVM Errors must propagate unchanged; only ordinary
