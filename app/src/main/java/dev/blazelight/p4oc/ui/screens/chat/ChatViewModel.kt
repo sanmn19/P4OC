@@ -38,9 +38,21 @@ import dev.blazelight.p4oc.data.workspace.WorkspaceClient
 import dev.blazelight.p4oc.domain.model.*
 import dev.blazelight.p4oc.domain.server.affectsCatalogIn
 import dev.blazelight.p4oc.domain.session.SessionId
+import dev.blazelight.p4oc.ui.components.chat.MiniAgentHighlight
+import dev.blazelight.p4oc.ui.components.chat.QuoteSelection
 import dev.blazelight.p4oc.ui.components.chat.SelectedFile
+import dev.blazelight.p4oc.ui.components.chat.anchorTextBlocks
 import dev.blazelight.p4oc.ui.components.chat.toOpenCodeFileUrl
 import dev.blazelight.p4oc.ui.navigation.Screen
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentLayout
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentManager
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentScroll
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentSessionKey
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentSessionUi
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.miniAgentHighlightsFrom
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.parseServerMiniAgentThreads
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.resolveServerMiniAgentThreads
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.revision
 import dev.blazelight.p4oc.ui.screens.files.upload.UploadCoordinator
 import dev.blazelight.p4oc.ui.screens.files.upload.UploadSource
 import kotlinx.coroutines.CancellationException
@@ -74,6 +86,7 @@ class ChatViewModel constructor(
     private val serverConnectionRegistry: ServerConnectionRegistry? = null,
     private val shareInbox: ShareInbox = ShareInbox(),
     private val uploadSource: UploadSource? = null,
+    private val miniAgentManager: MiniAgentManager? = null,
 ) : ViewModel() {
     private val sessionId: String = savedStateHandle.get<String>(Screen.Chat.ARG_SESSION_ID)
         ?: throw IllegalArgumentException("sessionId is required for ChatViewModel")
@@ -890,6 +903,83 @@ class ChatViewModel constructor(
         sideChatManager.markSideChatOpen(sideChatId)
         viewModelScope.launch { _openSideChatRequests.emit(sideChatId) }
     }
+
+    // --- Mini agent (Ask) ---
+
+    private val miniAgentKey = MiniAgentSessionKey(
+        endpointKey = workspaceClient.workspace.server.endpointKey,
+        sessionId = sessionId,
+    )
+
+    /** Open Ask card/thread state for this chat; backed by the app-lifetime manager so it survives tabs. */
+    val miniAgentState: StateFlow<MiniAgentSessionUi> =
+        miniAgentManager?.state(miniAgentKey) ?: MutableStateFlow(MiniAgentSessionUi())
+
+    /** Highlight metadata for quoted passages in messages (excludes draft/scroll/layout churn). */
+    val miniAgentHighlights: StateFlow<List<MiniAgentHighlight>> = miniAgentState
+        .map(::miniAgentHighlightsFrom)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        observeServerMiniAgentThreads()
+    }
+
+    /** Imports one-time migrated ask threads from session metadata once messages can anchor them. */
+    private fun observeServerMiniAgentThreads() {
+        val manager = miniAgentManager ?: return
+        viewModelScope.launch {
+            combine(
+                _uiState.map { it.session?.metadata }.distinctUntilChanged(),
+                messages,
+            ) { metadata, messageList -> metadata to messageList }
+                .collect { (metadata, messageList) ->
+                    val records = parseServerMiniAgentThreads(metadata)
+                    if (records.isEmpty()) return@collect
+                    val pending = manager.pendingServerRevisions(
+                        miniAgentKey,
+                        records.associate { it.sourceKey to it.revision() },
+                    )
+                    if (pending.isEmpty()) return@collect
+                    val imported = resolveServerMiniAgentThreads(
+                        records = records.filter { it.sourceKey in pending },
+                        blocks = anchorTextBlocks(messageList),
+                    )
+                    if (imported.isNotEmpty()) manager.importServerThreads(miniAgentKey, imported)
+                }
+        }
+    }
+
+    fun askAboutSelection(selection: QuoteSelection) {
+        miniAgentManager?.openCompose(miniAgentKey, selection)
+    }
+
+    fun openMiniAgentThread(threadId: Long) {
+        miniAgentManager?.openThread(miniAgentKey, threadId)
+    }
+
+    fun closeMiniAgent() {
+        miniAgentManager?.close(miniAgentKey)
+    }
+
+    fun updateMiniAgentDraft(threadId: Long, text: String) {
+        miniAgentManager?.updateDraft(miniAgentKey, threadId, text)
+    }
+
+    fun sendMiniAgentMessage(threadId: Long) {
+        miniAgentManager?.send(workspaceClient, miniAgentKey, threadId)
+    }
+
+    fun updateMiniAgentLayout(threadId: Long, layout: MiniAgentLayout) {
+        miniAgentManager?.updateLayout(miniAgentKey, threadId, layout)
+    }
+
+    fun updateMiniAgentScroll(threadId: Long, scroll: MiniAgentScroll) {
+        miniAgentManager?.updateScroll(threadId, scroll)
+    }
+
+    fun miniAgentScroll(threadId: Long): MiniAgentScroll =
+        miniAgentManager?.scrollFor(threadId) ?: MiniAgentScroll()
 
     fun closeSideChat(sideChatId: String) {
         sideChatManager.closeSideChat(sideChatId)

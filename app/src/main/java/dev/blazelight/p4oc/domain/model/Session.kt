@@ -63,6 +63,10 @@ data class Session(
     val isSidechat: Boolean
         get() = (metadata?.get("sidechat") as? JsonPrimitive)?.booleanOrNull == true
 
+    /** Hidden mini-agent thread; a side-chat child that never appears in side-chat or session lists. */
+    val isAskThread: Boolean
+        get() = (metadata?.get("askThread") as? JsonPrimitive)?.booleanOrNull == true
+
     val isSubagent: Boolean
         get() = parentID != null && !isSidechat
 }

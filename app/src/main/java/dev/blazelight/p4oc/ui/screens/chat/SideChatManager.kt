@@ -176,7 +176,7 @@ class SideChatManager(
     ): Flow<List<SideChatInfo>> {
         val children = snapshot.sessions.values
             .map { it.session }
-            .filter { it.parentID == mainId && it.isSidechat }
+            .filter { it.parentID == mainId && it.isVisibleSideChat() }
             .sortedByDescending { it.updatedAt }
         if (children.isEmpty()) return flowOf(emptyList())
         val activeId = active[sideChatStateKey(endpointKey, mainId)]
@@ -199,7 +199,7 @@ class SideChatManager(
 
     fun registerLoadedSession(session: Session) {
         knownSessions[session.id] = session
-        if (!session.isSidechat) return
+        if (!session.isVisibleSideChat()) return
         val parentId = session.parentID ?: return
         val mainId = rootIdFor(parentId)
         sideChatState.register(endpointKey, session.id, mainId)
@@ -237,7 +237,7 @@ class SideChatManager(
             ?: error("Could not resolve the main chat")
         _mainRoot.value = main
         val isCurrentSideChat = current.id != main.id &&
-            (current.isSidechat || sideChatState.isSideChat(endpointKey, current.id))
+            (current.isVisibleSideChat() || sideChatState.isSideChat(endpointKey, current.id))
         if (isCurrentSideChat) {
             sideChatState.register(endpointKey, current.id, main.id)
             sideChatState.open(endpointKey, current.id)
@@ -247,7 +247,7 @@ class SideChatManager(
         }
         val candidates = snapshot.sessions.values
             .map { it.session }
-            .filter { it.parentID == main.id && it.isSidechat }
+            .filter { it.parentID == main.id && it.isVisibleSideChat() }
         val activeId = sideChatState.activeFor(endpointKey, main.id)
         val activeTarget = candidates.firstOrNull {
             it.id == activeId && !sideChatState.isHidden(endpointKey, it.id)
@@ -544,3 +544,5 @@ class SideChatManager(
         val WHITESPACE_REGEX = Regex("\\s+")
     }
 }
+
+private fun Session.isVisibleSideChat(): Boolean = isSidechat && !isAskThread

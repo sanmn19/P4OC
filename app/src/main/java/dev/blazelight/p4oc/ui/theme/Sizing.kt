@@ -80,6 +80,10 @@ object Sizing {
     val vibrationGraphEditorHeight: Dp = 104.dp
     val vibrationAxisWidth: Dp = 24.dp
 
+    // Mini agent floating window
+    val miniAgentCornerHandle: Dp = 24.dp
+    val miniAgentEdgeHandle: Dp = 16.dp
+
     // Component-specific
     // Knob-slider switch (design): 36x20 track, 14x14 sliding knob, 2dp inset
     val switchTrackWidth: Dp = 36.dp

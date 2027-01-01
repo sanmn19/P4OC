@@ -268,7 +268,7 @@ class WorkspaceClient(
     suspend fun getSessionDiff(id: String, messageId: String? = null): List<SnapshotFileDiffDto> =
         api.getSessionDiff(id, messageId, directory, workspace = null)
 
-    suspend fun getMessages(sessionId: String, limit: Int? = null): List<MessageWrapperDto> =
+    override suspend fun getMessages(sessionId: String, limit: Int?): List<MessageWrapperDto> =
         api.getMessages(sessionId, limit, before = null, directory = directory, workspace = null)
 
     /** Removes one message row server-side; blocked (409) while the session is running. */

@@ -26,6 +26,7 @@ import dev.blazelight.p4oc.data.workspace.SettingsUserWorkspaceRootsSource
 import dev.blazelight.p4oc.data.workspace.UserWorkspaceRootsSource
 import dev.blazelight.p4oc.ui.screens.chat.ChatViewModel
 import dev.blazelight.p4oc.ui.screens.chat.ModelSelectionCoordinator
+import dev.blazelight.p4oc.ui.screens.chat.miniagent.MiniAgentManager
 import dev.blazelight.p4oc.ui.screens.files.FilesViewModel
 import dev.blazelight.p4oc.ui.screens.licenses.LicensesViewModel
 import dev.blazelight.p4oc.ui.screens.projects.ProjectsViewModel
@@ -90,6 +91,7 @@ val appModule = module {
 
     // Tab management (singleton for app lifetime)
     single { SideChatState(get(), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    single { MiniAgentManager(get(), get(), get()) }
     single { TabManager(get()) }
     single { ModelSelectionCoordinator() }
 }
@@ -183,6 +185,7 @@ val viewModelModule = module {
             get(),
             get(),
             get<ModelSelectionCoordinator>(),
+            get(),
             get(),
             get(),
             get(),

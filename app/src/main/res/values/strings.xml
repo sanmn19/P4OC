@@ -1313,4 +1313,13 @@
     <string name="main_chat_row_label">main chat</string>
     <string name="quote_action">Quote</string>
     <string name="quote_in_side_chat_action">Quote in side chat</string>
+    <string name="quote_ask_action">Ask</string>
+    <string name="mini_agent_title">Ask</string>
+    <string name="mini_agent_close">Close mini agent</string>
+    <string name="mini_agent_placeholder">Ask about this…</string>
+    <string name="mini_agent_follow_up_placeholder">Ask a follow-up…</string>
+    <string name="mini_agent_thinking">Thinking…</string>
+    <string name="mini_agent_failed">Couldn’t get an answer. Try again.</string>
+    <string name="mini_agent_send">Send</string>
+    <string name="mini_agent_resize">Resize mini agent</string>
 </resources>

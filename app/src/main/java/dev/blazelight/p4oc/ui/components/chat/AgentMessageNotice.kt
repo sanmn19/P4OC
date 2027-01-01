@@ -39,7 +39,7 @@ fun AgentMessageNotice(
             .testTag("agent_message_$messageId"),
     ) {
         AgentMessageHeader(agentMessage = agentMessage, messageId = messageId)
-        AgentMessageBody(text = agentMessage.text)
+        AgentMessageBody(text = agentMessage.text, anchorPrefix = "msg:$messageId:agent")
     }
 }
 
@@ -93,7 +93,7 @@ private fun AgentMessageHeader(
 
 @Composable
 @Suppress("FunctionNaming")
-private fun AgentMessageBody(text: String) {
+private fun AgentMessageBody(text: String, anchorPrefix: String) {
     val theme = LocalOpenCodeTheme.current
     Box(
         modifier = Modifier
@@ -105,6 +105,7 @@ private fun AgentMessageBody(text: String) {
         StreamingMarkdown(
             text = text,
             modifier = Modifier.fillMaxWidth(),
+            anchorPrefix = anchorPrefix,
         )
     }
 }

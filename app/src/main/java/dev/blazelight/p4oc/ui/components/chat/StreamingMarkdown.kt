@@ -1,3 +1,5 @@
+@file:Suppress("FunctionNaming") // Compose UI functions follow the framework's PascalCase convention.
+
 package dev.blazelight.p4oc.ui.components.chat
 
 import androidx.compose.foundation.background
@@ -62,6 +64,7 @@ fun StreamingMarkdown(
     text: String,
     modifier: Modifier = Modifier,
     useTertiaryColors: Boolean = false,
+    anchorPrefix: String? = null,
 ) {
     val isDarkTheme = isSystemInDarkTheme()
     val theme = LocalOpenCodeTheme.current
@@ -77,7 +80,7 @@ fun StreamingMarkdown(
     ) {
         blocks.forEach { block ->
             key(block.key) {
-                MarkdownBlockView(block, colors, highlighter)
+                MarkdownBlockView(block, colors, highlighter, anchorPrefix)
             }
         }
     }
@@ -88,19 +91,32 @@ private fun MarkdownBlockView(
     block: MarkdownBlock,
     colors: MarkdownRenderColors,
     highlighter: Highlights.Builder,
+    anchorPrefix: String?,
 ) {
+    val anchor = anchorPrefix?.let { "$it:${block.key}" }
     when (block) {
-        is MarkdownBlock.Paragraph -> MarkdownParagraph(block.lines.joinToString("\n"), colors)
+        is MarkdownBlock.Paragraph -> MarkdownParagraph(
+            block.lines.joinToString("\n"),
+            colors,
+            anchorKey = anchor?.plus(":p"),
+        )
         is MarkdownBlock.Heading -> MarkdownText(
             text = inlineMarkdown(block.text, colors),
             style = headingStyle(block.level),
             color = colors.heading,
             modifier = Modifier.padding(top = Spacing.xs),
+            anchorKey = anchor?.plus(":h"),
         )
-        is MarkdownBlock.ListBlock -> MarkdownList(block.items, colors)
-        is MarkdownBlock.Quote -> MarkdownQuote(block.lines, colors)
-        is MarkdownBlock.CodeFence -> CodeFenceBlock(block.code, block.language, highlighter, colors)
-        is MarkdownBlock.Table -> MarkdownTableBlock(block.rows, colors)
+        is MarkdownBlock.ListBlock -> MarkdownList(block.items, colors, anchorPrefix = anchor)
+        is MarkdownBlock.Quote -> MarkdownQuote(block.lines, colors, anchorKey = anchor?.plus(":q"))
+        is MarkdownBlock.CodeFence -> CodeFenceBlock(
+            block.code,
+            block.language,
+            highlighter,
+            colors,
+            anchorKey = anchor?.plus(":c"),
+        )
+        is MarkdownBlock.Table -> MarkdownTableBlock(block.rows, colors, anchorPrefix = anchor)
         is MarkdownBlock.Rule -> HorizontalRule(colors)
     }
 }
@@ -130,11 +146,16 @@ private fun markdownRenderColors(
 }
 
 @Composable
-private fun MarkdownParagraph(text: String, colors: MarkdownRenderColors) {
+private fun MarkdownParagraph(
+    text: String,
+    colors: MarkdownRenderColors,
+    anchorKey: String? = null,
+) {
     MarkdownText(
         text = inlineMarkdown(text.trim(), colors),
         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
         color = colors.text,
+        anchorKey = anchorKey,
     )
 }
 
@@ -144,17 +165,23 @@ private fun MarkdownText(
     style: TextStyle,
     color: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
+    anchorKey: String? = null,
 ) {
     SelectableQuoteText(
         text = text,
         style = style,
         color = color,
         modifier = modifier.fillMaxWidth(),
+        anchorKey = anchorKey,
     )
 }
 
 @Composable
-private fun MarkdownList(items: List<MarkdownListItem>, colors: MarkdownRenderColors) {
+private fun MarkdownList(
+    items: List<MarkdownListItem>,
+    colors: MarkdownRenderColors,
+    anchorPrefix: String? = null,
+) {
     val markerStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)
     val markerWidth = rememberListMarkerWidth(items, markerStyle)
     Column(
@@ -187,6 +214,7 @@ private fun MarkdownList(items: List<MarkdownListItem>, colors: MarkdownRenderCo
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                     color = colors.text,
                     modifier = Modifier.weight(1f),
+                    anchorKey = anchorPrefix?.let { "$it:i$index" },
                 )
             }
         }
@@ -225,7 +253,11 @@ private fun rememberListMarkerWidth(items: List<MarkdownListItem>, markerStyle: 
 }
 
 @Composable
-private fun MarkdownQuote(lines: List<String>, colors: MarkdownRenderColors) {
+private fun MarkdownQuote(
+    lines: List<String>,
+    colors: MarkdownRenderColors,
+    anchorKey: String? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -243,6 +275,7 @@ private fun MarkdownQuote(lines: List<String>, colors: MarkdownRenderColors) {
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
             color = colors.muted,
             modifier = Modifier.weight(1f),
+            anchorKey = anchorKey,
         )
     }
 }
@@ -253,6 +286,7 @@ private fun CodeFenceBlock(
     language: String?,
     highlighter: Highlights.Builder,
     colors: MarkdownRenderColors,
+    anchorKey: String? = null,
 ) {
     val languageName = language?.takeIf { it.isNotBlank() }
     val highlighted = remember(code, languageName, highlighter) {
@@ -266,13 +300,18 @@ private fun CodeFenceBlock(
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 color = colors.text,
                 softWrap = false,
+                anchorKey = anchorKey,
             )
         }
     }
 }
 
 @Composable
-private fun MarkdownTableBlock(rows: List<List<String>>, colors: MarkdownRenderColors) {
+private fun MarkdownTableBlock(
+    rows: List<List<String>>,
+    colors: MarkdownRenderColors,
+    anchorPrefix: String? = null,
+) {
     val columnWidths = remember(rows) {
         val columnCount = rows.maxOfOrNull { it.size } ?: 0
         List(columnCount) { columnIndex ->
@@ -295,6 +334,7 @@ private fun MarkdownTableBlock(rows: List<List<String>>, colors: MarkdownRenderC
                                 .fillMaxHeight()
                                 .border(Sizing.strokeThin, colors.border)
                                 .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                            anchorKey = anchorPrefix?.let { "$it:r${rowIndex}c$columnIndex" },
                         )
                     }
                 }
@@ -407,6 +447,66 @@ internal fun inlineMarkdown(text: String, colors: MarkdownRenderColors): Annotat
             codeStart -> appendCodeSpan(text, codeStart, colors)
             boldStart -> appendBold(text, boldStart, colors)
             else -> appendMarkdownLink(text, linkStart, colors)
+        }
+    }
+}
+
+/**
+ * Text-only twin of [inlineMarkdown]: the visible characters it renders, without styling or
+ * links. Used to resolve stored quote marks to display offsets without a Compose context.
+ */
+@Suppress("CyclomaticComplexMethod")
+internal fun inlineMarkdownDisplayText(text: String): String = buildString {
+    var index = 0
+    while (index < text.length) {
+        val codeStart = text.indexOf('`', index)
+        val linkStart = text.indexOf('[', index)
+        val boldStart = text.indexOf("**", index)
+        val next = listOf(codeStart, linkStart, boldStart).filter { it >= 0 }.minOrNull() ?: -1
+        if (next == -1) {
+            append(text.substring(index))
+            break
+        }
+        if (next > index) append(text.substring(index, next))
+        index = when (next) {
+            codeStart -> {
+                val end = text.indexOf('`', codeStart + 1)
+                if (end == -1) {
+                    append(text.substring(codeStart))
+                    codeStart + 1
+                } else {
+                    append(text.substring(codeStart + 1, end))
+                    end + 1
+                }
+            }
+            boldStart -> {
+                val end = text.indexOf("**", boldStart + 2)
+                if (end == -1) {
+                    append(text.substring(boldStart))
+                    boldStart + 1
+                } else {
+                    append(text.substring(boldStart + 2, end))
+                    end + 2
+                }
+            }
+            else -> {
+                val close = text.indexOf(']', linkStart + 1)
+                val openUrl = if (close != -1) text.indexOf('(', close + 1) else -1
+                val closeUrl = if (openUrl != -1 && openUrl == close + 1) text.indexOf(')', openUrl + 1) else -1
+                if (closeUrl == -1) {
+                    append(text.substring(linkStart, linkStart + 1))
+                    linkStart + 1
+                } else {
+                    val label = text.substring(linkStart + 1, close)
+                    val url = text.substring(openUrl + 1, closeUrl)
+                    if (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("mailto:")) {
+                        append(label)
+                    } else {
+                        append(text.substring(linkStart, closeUrl + 1))
+                    }
+                    closeUrl + 1
+                }
+            }
         }
     }
 }
@@ -808,10 +908,12 @@ private fun List<String>.padTo(size: Int): List<String> = when {
 fun TertiaryStreamingMarkdown(
     text: String,
     modifier: Modifier = Modifier,
+    anchorPrefix: String? = null,
 ) {
     StreamingMarkdown(
         text = text,
         modifier = modifier,
         useTertiaryColors = true,
+        anchorPrefix = anchorPrefix,
     )
 }
